@@ -7,7 +7,7 @@
 
 A static web viewer for previewing Spine animations locally. The interface is a black-and-white TypeSafe-style layout. Playback is adapted from Spine Player 3.0: open a folder, a skeleton list (search / favorites), play and scrub the timeline, step forward / back one frame, pan and zoom the camera, mix skins, extra tracks, bone debug draw, events, frame-sequence effect bindings, a reference background, color controls, and PNG sequence / GIF / WebM export. A switch at the bottom-left of the page toggles Chinese and English. Chinese is the default.
 
-The runtimes are not the old `spine-webgl-*.js` files dropped in from a previous archive. Each version is fetched from Esoteric Software’s official releases. The version adapters (`public/runtime/logic/`) still use the reference player’s load and render code for each WebGL API.
+The runtimes use official builds from Esoteric Software, with sources listed in the version table below. The version adapters (`public/runtime/logic/`) still use the reference player’s load and render code for each WebGL API.
 
 ## Interface preview
 
@@ -100,7 +100,7 @@ The only dependency in `package.json` is Vite, used for development. There is no
    - Textures: `.png` / `.jpg` / `.webp`
 4. Adding more files does not clear skeletons already in the list. An entry with the same path, file name, size, and modification time is skipped. **Clear list** on the left removes everything.
 5. The list can be searched, and the star marks a favorite. Click an item to preview it.
-6. The version is read from the JSON `skeleton.spine` field or from the binary header. The control at the bottom-right can also force 3.6, 3.7, 3.8, 4.0, 4.1, or 4.2.
+6. The version is read from the JSON `skeleton.spine` field or from the binary header. The control at the bottom-right can also force 3.6, 3.7, 3.8, 3.8.99, 4.0, 4.1, or 4.2.
 
 Playback: the bottom buttons or the space bar pause and resume. Drag the timeline, and change speed or frame rate. **Step back** and **Step forward** sit on either side of the play button and move exactly one frame at the current frame rate. If playback is running, a step pauses first, moves one frame, and stays there. Press play again to continue from that frame. **A** or Left Arrow steps back one frame, and **D** or Right Arrow steps forward, the same as those buttons. Hold the left mouse button to pan, use the wheel to zoom, and **Reset view** restores the camera. The skeleton origin axes (red X, green Y) are drawn by default. A round axes button at the top of the stage, flush with the right edge of the file list, shows or hides them. It starts on. Premultiply alpha (PMA) is off by default; turn it on in the animation panel on the right when needed. **Hierarchy** on the right lists the current skeleton’s bones as a parent/child tree. Click a bone to mark it in yellow on the stage, and click it again to clear the mark. Switching skeletons in the left list rebuilds the tree.
 
@@ -196,22 +196,23 @@ Put `hero.skel`, `hero.atlas`, and `hero.png` in the directory you start it from
 
 ## Supported Spine versions
 
-| Version | Source | Pinned release |
+| Version | Source | Pinned version or commit |
 | --- | --- | --- |
 | 3.6 | `spine-ts/build/spine-webgl.js` from a [spine-runtimes](https://github.com/EsotericSoftware/spine-runtimes) tag | `3.6.53` |
 | 3.7 | same | `3.7.94` |
 | 3.8 | same | `3.8.95` |
+| 3.8.99 | Prebuilt WebGL runtime from the official `3.8` branch | [`28727af`](https://github.com/EsotericSoftware/spine-runtimes/commit/28727aff223afd731effbdee2b8f745211c95423) |
 | 4.0 | `dist/iife/spine-webgl.js` from the npm package `@esotericsoftware/spine-webgl` | `4.0.31` |
 | 4.1 | same | `4.1.55` |
 | 4.2 | same | `4.2.119` |
 
-Those files live in `public/vendor/spine/<version>/` next to a `LICENSE`. The manifest is `public/vendor/spine/versions.json`. On load, the official `spine-webgl.js` for that version is injected first (global `spine`), then `public/runtime/logic/logic_<version>.js`.
+Those files live in `public/vendor/spine/<version>/` next to a `LICENSE`. The manifest is `public/vendor/spine/versions.json`. The viewer loads the official `spine-webgl.js` (global `spine`) and then its adapter. Exports marked `3.8.99` automatically select the branch build above and use `logic_3.8.js`. Other `3.8.x` exports automatically select `3.8.95`.
 
 The official web runtimes for 3.6 and 3.7 do not include a full binary parser. Export JSON for those versions. From 3.8 upward, both JSON and binary work.
 
 ## Update the runtimes
 
-Edit the tag or npm version in `scripts/fetch-runtimes.mjs` (a patch on the same major line, for example replacing `4.2.119` with a newer `4.2.x`), then:
+Edit the tag, commit, or npm version in `scripts/fetch-runtimes.mjs` (for example, replacing `4.2.119` with a newer `4.2.x`), then:
 
 ```bash
 npm run fetch-runtimes

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-10-08",
+  "updated": "2026-12-22",
   "upstream": "https://github.com/EsotericSoftware/spine-runtimes",
   "runtimes": [
     {
@@ -25,6 +25,14 @@
       "licenseUrl": "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/3.8.95/spine-ts/LICENSE",
       "bytes": 420306,
       "notes": "Git tag 3.8.95, path spine-ts/build/spine-webgl.js. Exposes global `spine`."
+    },
+    {
+      "version": "3.8.99",
+      "package": "EsotericSoftware/spine-runtimes@28727aff223afd731effbdee2b8f745211c95423",
+      "url": "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/28727aff223afd731effbdee2b8f745211c95423/spine-ts/build/spine-webgl.js",
+      "licenseUrl": "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/28727aff223afd731effbdee2b8f745211c95423/spine-ts/LICENSE",
+      "bytes": 422112,
+      "notes": "Prebuilt WebGL runtime from the official 3.8 branch, pinned by commit for 3.8.99 exports. Exposes global `spine`."
     },
     {
       "version": "4.0",

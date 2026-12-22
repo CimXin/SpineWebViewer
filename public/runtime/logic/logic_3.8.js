@@ -8,7 +8,7 @@ var lastTime = Date.now();
 var camX=0, camY=0, camZoom=1.0;
 // var rendererRequestId = 0; // 移除局部变量
 
-function startSpine38(canvasElement, files) {
+function startSpine38(canvasElement, files, runtimeKey = "3.8") {
     // 强制停止之前的循环 (双重保险，防止 index.html 没有清理干净)
     if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);
 
@@ -35,7 +35,7 @@ function startSpine38(canvasElement, files) {
     
     skeletonRenderer.premultipliedAlpha = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
     addPmaToggle38();
-    loadFiles38(files);
+    loadFiles38(files, runtimeKey);
 }
 
 function addPmaToggle38() {
@@ -48,7 +48,7 @@ function addPmaToggle38() {
     }
 }
 
-async function loadFiles38(files) {
+async function loadFiles38(files, runtimeKey) {
     const myLoadId = window.viewerConfig.currentLoadId;
     let map = { atlas: null, main: null, type: null };
     for(let f of files) {
@@ -92,7 +92,7 @@ async function loadFiles38(files) {
             
             document.getElementById('ui').style.display = 'block';
             document.getElementById('controls').style.display = 'flex';
-            document.getElementById('version-label').innerText = "Spine 3.8 (Binary/JSON)";
+            document.getElementById('version-label').innerText = `Spine ${runtimeKey} (Binary/JSON)`;
             document.getElementById('version-label').style.color = "#ff0055";
             
             if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);

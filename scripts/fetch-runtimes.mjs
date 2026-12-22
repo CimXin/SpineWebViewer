@@ -1,7 +1,7 @@
 /**
  * Download official Spine WebGL runtimes into public/vendor/spine/.
  *
- * 3.6–3.8: prebuilt spine-ts/build/spine-webgl.js from EsotericSoftware/spine-runtimes git tags.
+ * 3.6–3.8: prebuilt spine-ts/build/spine-webgl.js from EsotericSoftware/spine-runtimes git tags or a pinned commit.
  * 4.0–4.2: IIFE build published as @esotericsoftware/spine-webgl on npm (unpkg).
  *
  * Usage: node scripts/fetch-runtimes.mjs
@@ -37,6 +37,14 @@ const RUNTIMES = [
     url: "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/3.8.95/spine-ts/build/spine-webgl.js",
     licenseUrl: "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/3.8.95/spine-ts/LICENSE",
     notes: "Git tag 3.8.95, path spine-ts/build/spine-webgl.js. Exposes global `spine`.",
+  },
+  {
+    version: "3.8.99",
+    package: "EsotericSoftware/spine-runtimes@28727aff223afd731effbdee2b8f745211c95423",
+    file: "spine-webgl.js",
+    url: "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/28727aff223afd731effbdee2b8f745211c95423/spine-ts/build/spine-webgl.js",
+    licenseUrl: "https://raw.githubusercontent.com/EsotericSoftware/spine-runtimes/28727aff223afd731effbdee2b8f745211c95423/spine-ts/LICENSE",
+    notes: "Prebuilt WebGL runtime from the official 3.8 branch, pinned by commit for 3.8.99 exports. Exposes global `spine`.",
   },
   {
     version: "4.0",

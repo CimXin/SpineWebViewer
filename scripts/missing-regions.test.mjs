@@ -164,7 +164,7 @@ function makeAtlas(spine, text, w, h) {
 function skeletonJson(version, skins) {
     const legacy = version === "3.6" || version === "3.7";
     return {
-        skeleton: { spine: version + ".0", width: 32, height: 32 },
+        skeleton: { spine: version === "3.8.99" ? version : version + ".0", width: 32, height: 32 },
         bones: [{ name: "root" }],
         slots: [{ name: "slot", bone: "root", attachment: "gone" }],
         skins: legacy ? { default: skins } : [{ name: "default", attachments: skins }],
@@ -248,7 +248,7 @@ try {
 }
 assert(threw, "unpatched 3.8 loader should still reject the repro skeleton");
 
-for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
+for (const version of ["3.6", "3.7", "3.8", "3.8.99", "4.0", "4.1", "4.2"]) {
     const sandbox = loadRuntime(version, ["src/i18n/i18n.js", "src/loader/missing-regions.js"]);
     sandbox.installMissingRegionGuard(sandbox.spine);
     sandbox.installMissingRegionGuard(sandbox.spine);

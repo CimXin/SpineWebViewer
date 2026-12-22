@@ -184,11 +184,17 @@ try {
 }
 assert(threw, "missing page texture must not fall back to page 1");
 
-for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
+for (const version of ["3.6", "3.7", "3.8", "3.8.99", "4.0", "4.1", "4.2"]) {
     const sandbox = loadRuntime(version);
     const { atlas } = bindRealAtlas(sandbox);
     assertPageBinding(version, atlas);
 }
+
+const spine3899 = loadRuntime("3.8.99");
+const { atlas: atlas3899 } = bindRealAtlas(spine3899);
+const loader3899 = new spine3899.spine.AtlasAttachmentLoader(atlas3899);
+const data3899 = new spine3899.spine.SkeletonBinary(loader3899).readSkeletonData(skelBytes);
+assert(data3899.version === "3.8.99" && data3899.animations.length > 0, "3.8.99 export did not load");
 
 const spine38 = loadRuntime("3.8");
 const bound = bindRealAtlas(spine38);

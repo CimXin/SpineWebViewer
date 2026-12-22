@@ -7,7 +7,7 @@
 
 本地预览 Spine 动画的静态网页查看器。界面是黑白扁平的 TypeSafe 风格。播放逻辑改编自 Spine 播放器 3.0：打开文件夹、骨架列表（搜索 / 收藏）、播放与拖动时间轴、逐帧前进 / 后退、镜头平移缩放、皮肤混搭、多轨道、骨骼调试、事件、序列帧特效绑定、背景参考图、调色，以及 PNG 序列帧 / GIF / WebM 导出。页面左下角可在中文和 English 之间切换，默认中文。
 
-运行时不是把旧压缩包里的 `spine-webgl-*.js` 原样塞进仓库，而是按版本从 Esoteric Software 的官方发布拉取。版本适配器（`public/runtime/logic/`）仍沿用参考播放器里针对各版本 WebGL API 的加载与渲染代码。
+运行时取自 Esoteric Software 的官方构建，具体来源见下方版本表。版本适配器（`public/runtime/logic/`）仍沿用参考播放器里针对各版本 WebGL API 的加载与渲染代码。
 
 ## 界面预览
 
@@ -100,7 +100,7 @@ npx serve dist
    - 贴图：`.png` / `.jpg` / `.webp`
 4. 再次添加不会清掉已经在列表里的骨架。路径、文件名、大小和修改时间都相同的条目会跳过。左侧 **清空列表** 用来全部移除。
 5. 列表可以搜索，点星标收藏。点某一项开始预览。
-6. 版本会从 JSON 的 `skeleton.spine` 或二进制文件头里自动判断。右下角也可以手动指定 3.6、3.7、3.8、4.0、4.1、4.2。
+6. 版本会从 JSON 的 `skeleton.spine` 或二进制文件头里自动判断。右下角也可以手动指定 3.6、3.7、3.8、3.8.99、4.0、4.1、4.2。
 
 播放：底部按钮或空格键暂停 / 继续，拖动时间轴，切换倍速和帧率。播放按钮左右是 **逐帧后退** 和 **逐帧前进**，按当前「帧率」每次移动一帧。正在播放时点逐帧会先暂停，再走一帧，并停在该帧；再按播放则从这一帧继续。键盘 **A** 或 **←** 逐帧后退，**D** 或 **→** 逐帧前进，与这两个按钮相同。画面上按住左键平移，滚轮缩放，**归位** 恢复镜头。预览时默认画出骨架原点的坐标轴（红 X、绿 Y）。画面左上、紧贴左侧文件列表右缘有一个圆形坐标轴按钮，默认打开，再点一次隐藏。预乘 Alpha（PMA）默认关闭，需要时在右侧动画面板里勾选。右侧 **骨骼层级** 按父子关系列出当前骨架的骨骼；点某一项会在画面上用黄色标出该骨骼，再点一次取消。切换左侧列表里的骨架时，这棵树会换成新骨架。
 
@@ -196,22 +196,23 @@ if __name__ == "__main__":
 
 ## 支持的 Spine 版本
 
-| 版本 | 来源 | 当前钉住的发布 |
+| 版本 | 来源 | 固定版本或提交 |
 | --- | --- | --- |
 | 3.6 | [spine-runtimes](https://github.com/EsotericSoftware/spine-runtimes) 标签里的 `spine-ts/build/spine-webgl.js` | `3.6.53` |
 | 3.7 | 同上 | `3.7.94` |
 | 3.8 | 同上 | `3.8.95` |
+| 3.8.99 | 官方 `3.8` 分支的 WebGL 预构建文件 | [`28727af`](https://github.com/EsotericSoftware/spine-runtimes/commit/28727aff223afd731effbdee2b8f745211c95423) |
 | 4.0 | npm `@esotericsoftware/spine-webgl` 的 `dist/iife/spine-webgl.js` | `4.0.31` |
 | 4.1 | 同上 | `4.1.55` |
 | 4.2 | 同上 | `4.2.119` |
 
-这些文件在 `public/vendor/spine/<版本>/`，旁边有对应的 `LICENSE`。清单见 `public/vendor/spine/versions.json`。脚本加载时会先注入该版本的官方 `spine-webgl.js`（全局变量 `spine`），再注入 `public/runtime/logic/logic_<版本>.js`。
+这些文件在 `public/vendor/spine/<版本>/`，旁边有对应的 `LICENSE`。清单见 `public/vendor/spine/versions.json`。脚本加载时会先注入该版本的官方 `spine-webgl.js`（全局变量 `spine`），再注入对应的适配器。导出版本为 `3.8.99` 时，查看器自动选择上表的分支构建并复用 `logic_3.8.js`。其他 `3.8.x` 导出版本自动选择 `3.8.95`。
 
 3.6 / 3.7 的官方 Web 运行时没有完整的二进制解析器。这两个版本请导出 JSON。3.8 及以上 JSON 和二进制都可以。
 
 ## 更新运行时
 
-编辑 `scripts/fetch-runtimes.mjs` 里的标签或 npm 版本（同一条主版本线内的补丁，例如把 `4.2.119` 换成更新的 `4.2.x`），然后：
+编辑 `scripts/fetch-runtimes.mjs` 里的标签、提交或 npm 版本（例如把 `4.2.119` 换成更新的 `4.2.x`），然后：
 
 ```bash
 npm run fetch-runtimes

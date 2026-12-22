@@ -83,6 +83,16 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
         }
     }
     
+    // Official runtime + version adapter. See public/vendor/spine/versions.json.
+    const runtimeKey = version === "3.8.99" ? "3.8.99"
+        : version.startsWith("3.6") ? "3.6"
+        : version.startsWith("3.7") ? "3.7"
+        : version.startsWith("3.8") ? "3.8"
+        : version.startsWith("4.0") ? "4.0"
+        : version.startsWith("4.2") ? "4.2"
+        : "4.1";
+    const logicKey = runtimeKey === "3.8.99" ? "3.8" : runtimeKey;
+
     log(window.t("status.loadingSpine", { v: version }), "status.loadingSpine", { v: version });
     
     // 更新 UI 状态
@@ -90,24 +100,19 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
     document.getElementById('version-label').innerText = `Ver: ${version}`;
     
     const vSelect = document.getElementById('version-select');
-    let matched = false;
-    for(let opt of vSelect.options) {
-        if(version.startsWith(opt.value) && opt.value !== "") {
-            vSelect.value = opt.value;
-            matched = true;
-            break;
-        }
-    }
     const autoOpt = vSelect.options[0];
-    if(!matched) {
+    if (!version.startsWith(runtimeKey)) {
         autoOpt.dataset.detected = version;
         autoOpt.removeAttribute("data-i18n");
         autoOpt.textContent = window.t("version.detected", { v: version });
         vSelect.value = "";
-    } else if (autoOpt.dataset.detected) {
-        delete autoOpt.dataset.detected;
-        autoOpt.setAttribute("data-i18n", "version.auto");
-        autoOpt.textContent = window.t("version.auto");
+    } else {
+        vSelect.value = runtimeKey;
+        if (autoOpt.dataset.detected) {
+            delete autoOpt.dataset.detected;
+            autoOpt.setAttribute("data-i18n", "version.auto");
+            autoOpt.textContent = window.t("version.auto");
+        }
     }
     
     // 隐藏不需要的 UI
@@ -129,13 +134,6 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
         if(window.debugTools) window.debugTools.refresh();
     };
 
-    // Official runtime + version adapter. See public/vendor/spine/versions.json.
-    const runtimeKey = version.startsWith("3.6") ? "3.6"
-        : version.startsWith("3.7") ? "3.7"
-        : version.startsWith("3.8") ? "3.8"
-        : version.startsWith("4.0") ? "4.0"
-        : version.startsWith("4.2") ? "4.2"
-        : "4.1";
     const entry = {
         "3.6": "startSpine36",
         "3.7": "startSpine37",
@@ -143,11 +141,11 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
         "4.0": "startSpine40",
         "4.1": "startSpine41",
         "4.2": "startSpine42",
-    }[runtimeKey];
+    }[logicKey];
 
     try {
         await ensureSpineRuntime(runtimeKey);
-        await ensureSpineLogic(runtimeKey);
+        await ensureSpineLogic(logicKey, entry);
     } catch (err) {
         alert(window.t("status.script", { msg: err.message || err }));
         return;
@@ -155,7 +153,7 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
     if (window.viewerConfig.currentLoadId !== ts) return;
     window.spine = window.__spineRuntimes[runtimeKey];
     const start = window[entry];
-    if (start) start(newCanvas, files);
+    if (start) start(newCanvas, files, runtimeKey);
     else alert(window.t("status.missingAdapter", { entry: entry }));
 }
 
@@ -201,21 +199,13 @@ function ensureSpineRuntime(runtimeKey) {
     });
 }
 
-function ensureSpineLogic(runtimeKey) {
-    const entry = {
-        "3.6": "startSpine36",
-        "3.7": "startSpine37",
-        "3.8": "startSpine38",
-        "4.0": "startSpine40",
-        "4.1": "startSpine41",
-        "4.2": "startSpine42",
-    }[runtimeKey];
+function ensureSpineLogic(logicKey, entry) {
     if (entry && typeof window[entry] === "function") return Promise.resolve();
-    if (!spineLogicPromises[runtimeKey]) {
+    if (!spineLogicPromises[logicKey]) {
         const base = window.__ASSET_BASE__ || "/";
-        spineLogicPromises[runtimeKey] = loadClassicScript(`${base}runtime/logic/logic_${runtimeKey}.js`);
+        spineLogicPromises[logicKey] = loadClassicScript(`${base}runtime/logic/logic_${logicKey}.js`);
     }
-    return spineLogicPromises[runtimeKey];
+    return spineLogicPromises[logicKey];
 }
 
 window.loadScript = function(src, callback) {
