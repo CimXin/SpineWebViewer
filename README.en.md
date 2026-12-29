@@ -112,7 +112,7 @@ Exporting a PNG sequence or a GIF asks the browser for a save folder (File Syste
 
 1. Select the main skeleton. Under **Hierarchy**, select a bone and click **Attach Spine**. Pick a loaded skeleton or click **＋** to add files. A bone can hold multiple attachments.
 2. Choose an animation, skin, offset, scale, rotation and layer. Changes preview live. Cancel restores the previous settings. Attachments follow bone rotation, scale and the main animation time by default. Turn off **Sync timeline** for independent playback that still respects pause.
-   - **Origin** defaults to **Bone origin**. Choose **Main skeleton origin** to position the attachment at the intersection of the red and green axes and apply X/Y offsets along those axes. Rotation and scale can still follow the selected bone independently.
+   - **Origin** defaults to **Bone origin**. Selecting **Main skeleton origin** or changing bones in that mode captures the offset from the bone to the main origin in the current pose. The attachment then follows the bone’s movement. X/Y add an offset along the red and green axes. The setup saves the captured offset. Older setups without it use the pose at import time.
 3. Click an attachment name in the tree to edit it. Hide or show each attachment separately, or click **×** to remove it.
 4. Before switching skeletons, reloading or clearing the list, click the download icon beside the search field to save a `.attachments.json` file. It stores settings and references only. To restore, load the original files, select the main skeleton and click the upload icon. A successful import replaces the current attachments.
 

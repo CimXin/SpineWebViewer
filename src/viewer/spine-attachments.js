@@ -40,9 +40,25 @@ export function release(asset) {
     asset.source?.dispose();
 }
 
+function findAnchor(name) {
+    const bone = window.skeleton.findBone(name);
+    if (!bone) throw new Error(window.t("attachment.missingBone", { name }));
+    return bone;
+}
+
+// Capture once in the main skeleton's axes. The animated root bone may be offset
+// from the origin shown by the viewer.
+function originOffset(bone) {
+    return { x: bone.skeleton.x - bone.worldX, y: bone.skeleton.y - bone.worldY };
+}
+
+export function originOffsetFor(name) {
+    return originOffset(findAnchor(name));
+}
+
 export function makeItem(asset, config, previous) {
-    const bone = window.skeleton.findBone(config.bone);
-    if (!bone) throw new Error(window.t("attachment.missingBone", { name: config.bone }));
+    const bone = findAnchor(config.bone);
+    if (config.origin === "skeleton") config.originOffset ??= originOffset(bone);
     const { data } = asset.source;
     if ((config.animation && !data.findAnimation(config.animation)) || (config.skin && !data.findSkin(config.skin))) {
         throw new Error(window.t("attachment.missingTrack", { name: config.resource }));
@@ -123,6 +139,13 @@ function parseConfig(raw) {
     if (!["front", "back"].includes(config.layer) || !["bone", "skeleton"].includes(config.origin)) {
         throw new Error(window.t("attachment.invalid"));
     }
+    if (config.origin === "skeleton") {
+        const offset = raw.originOffset === undefined ? originOffsetFor(config.bone) : raw.originOffset;
+        if (!Number.isFinite(offset?.x) || !Number.isFinite(offset?.y)) {
+            throw new Error(window.t("attachment.invalid"));
+        }
+        config.originOffset = { x: offset.x, y: offset.y };
+    }
     return config;
 }
 
@@ -134,11 +157,12 @@ export async function restoreSetup(setup) {
         throw new Error(window.t("attachment.wrongPrimary", { name: setup.primary }));
     }
     // Stage the entire replacement so one missing file cannot erase a working setup.
+    // Resolve legacy offsets in one pose, before loading any attachment files.
+    const configs = setup.attachments.map(parseConfig);
     const pending = [];
     try {
-        for (const raw of setup.attachments) {
-            const config = parseConfig(raw);
-            const group = resolveGroup(config.resource, raw.file);
+        for (const [index, config] of configs.entries()) {
+            const group = resolveGroup(config.resource, setup.attachments[index].file);
             if (!group) throw new Error(window.t("attachment.missing", { name: config.resource }));
             config.resource = group.displayName;
             const asset = await acquire(group);

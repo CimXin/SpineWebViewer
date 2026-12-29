@@ -55,6 +55,7 @@ function updatePreview() {
         }
     }
     try {
+        if (config.origin === "skeleton") config.originOffset = session.originOffset;
         session.draft = mounts.makeItem(session.asset, config, session.draft);
         mounts.preview(session.draft, session.original);
         confirm.disabled = false;
@@ -107,7 +108,7 @@ async function selectResource() {
 function edit(original = null) {
     feedback();
     const config = original?.config || { ...mounts.defaults, bone: window.viewerConfig.highlightBone };
-    session = { original, request: 0 };
+    session = { original, request: 0, originOffset: config.originOffset };
     byId("title").textContent = t(original ? "edit" : "add");
     confirm.textContent = t(original ? "apply" : "confirm");
     choices(fields.bone, window.skeleton.bones.map(b => b.data.name), config.bone);
@@ -135,6 +136,10 @@ byId("cancel").onclick = byId("close").onclick = closeEditor;
 dialog.oncancel = event => { event.preventDefault(); closeEditor(); };
 dialog.onkeydown = event => event.stopPropagation();
 form.oninput = event => {
+    if (event.target === fields.origin || event.target === fields.bone) {
+        session.originOffset = fields.origin.value === "skeleton"
+            ? mounts.originOffsetFor(fields.bone.value) : undefined;
+    }
     if (event.target === fields.resource) selectResource();
     else if (event.target.name) updatePreview();
 };
