@@ -9,6 +9,7 @@ import "./viewer/debug-tools.js";
 import "./viewer/bone-tree.js";
 import "./viewer/anim-control.js";
 import "./viewer/anim-director.js";
+import "./ui/attachment-editor.js";
 import "./viewer/view-manager.js";
 import "./loader/atlas-pages.js";
 import "./loader/missing-regions.js";

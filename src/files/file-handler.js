@@ -38,6 +38,7 @@ window.forceSwitchVersion = function(ver) {
 
 function classifySpineFile(name) {
     const n = name.toLowerCase();
+    if (n.endsWith('.attachments.json')) return null;
     if (n.endsWith('.atlas') || n.endsWith('.atlas.txt')) return 'atlas';
     if (n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.webp')) return 'image';
     if (n.endsWith('.skel') || n.endsWith('.json') || n.endsWith('.skel.bytes') || n.endsWith('.json.txt')) return 'data';
@@ -264,6 +265,8 @@ function scheduleSpineThumbs() {
 }
 
 window.clearSpineList = function() {
+    window.spineAttachments?.clear();
+    window.stageCompare?.clear();
     window.spineFileGroups = [];
     renderSpineFileList(-1);
     window.__dropZoneToken = (window.__dropZoneToken || 0) + 1;
@@ -308,7 +311,7 @@ async function walkEntry(entry, prefix) {
     return nested.flat();
 }
 
-window.handleFiles = async function(files, entries = []) {
+window.handleFiles = async function(files, entries = [], { keepCurrent = false } = {}) {
     const list = entries.length
         ? (await Promise.all(entries.map(entry => walkEntry(entry, '')))).flat()
         : Array.from(files || []);
@@ -364,7 +367,13 @@ window.handleFiles = async function(files, entries = []) {
     const summaryKey = skipped ? "file.addedSkip" : "file.added";
     const summaryVars = skipped ? { a: added.length, s: skipped } : { n: added.length };
     log(window.t(summaryKey, summaryVars), summaryKey, summaryVars);
-    const activeIndex = window.spineFileGroups.length - added.length;
-    loadSpineGroup(added[0].files);
-    renderSpineFileList(activeIndex);
+    const groups = window.spineFileGroups;
+    const current = groups.findIndex(group => group.files === window.currentSpineFiles);
+    if (current >= 0 && (keepCurrent || window.spineAttachments?.hasItems())) {
+        renderSpineFileList(current);
+    } else {
+        loadSpineGroup(added[0].files);
+        renderSpineFileList(groups.length - added.length);
+    }
+    return added;
 };

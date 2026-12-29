@@ -1,3 +1,5 @@
+import { loadExtraAsset } from "../loader/attachment-assets.js";
+
 /* Track 0 mix, queue, loop / once / ping-pong, timeline marks, setup pose, and side-by-side skeletons. */
 (function () {
     var mode = "loop";
@@ -324,7 +326,7 @@
     }
 
     function pushExtra(item) {
-        if (extras.length >= 4) extras.shift();
+        if (extras.length >= 4) extras.shift().dispose?.();
         extras.push(item);
         refreshStage();
     }
@@ -365,6 +367,8 @@
                 btn.textContent = t("stage.remove");
                 btn.onclick = function () {
                     extras.splice(index, 1);
+                    extra.dispose?.();
+                    layout = null;
                     refreshStage();
                 };
                 row.appendChild(label);
@@ -379,7 +383,7 @@
         var sk = new spine.Skeleton(data);
         try { sk.setToSetupPose(); } catch (e) {}
         var primary = skeleton();
-        if (primary && primary.skin && typeof sk.setSkin === "function") {
+        if (primary && primary.data === data && primary.skin && typeof sk.setSkin === "function") {
             try { sk.setSkin(primary.skin); } catch (e2) {}
         }
         updateWorld(sk);
@@ -390,58 +394,6 @@
             try { animState.setAnimation(0, anim, true); } catch (e3) {}
         }
         return { skeleton: sk, state: animState, anim: anim };
-    }
-
-    function classify(files) {
-        var map = { atlas: null, main: null };
-        for (var i = 0; i < files.length; i++) {
-            var file = files[i];
-            if (!file || !file.name) continue;
-            var name = file.name.toLowerCase();
-            if (name.endsWith(".atlas") || name.endsWith(".atlas.txt")) map.atlas = file;
-            else if (name.endsWith(".skel") || name.endsWith(".skel.bytes") || name.endsWith(".json") || name.endsWith(".json.txt")) map.main = file;
-        }
-        return map;
-    }
-
-    function makeTexture(gl, img) {
-        var Ctor = spine.GLTexture || (spine.webgl && spine.webgl.GLTexture);
-        if (!Ctor) throw new Error("texture");
-        try { return new Ctor(gl, img, false); } catch (e) { return new Ctor(gl, img); }
-    }
-
-    async function loadExtraFiles(files, label) {
-        if (!window.spine) throw new Error("runtime");
-        var gl = window.spineInstance && window.spineInstance.gl;
-        if (!gl) throw new Error("gl");
-        var map = classify(files);
-        if (!map.atlas || !map.main) throw new Error("files");
-        var atlasText = await window.readFileAsText(map.atlas);
-        var pages = await window.loadAtlasPageImages(files, atlasText);
-        var unpack = !!(window.viewerConfig && window.viewerConfig.unpackEnabled);
-        try { gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, unpack); } catch (e) {}
-        var textures = [];
-        for (var ti = 0; ti < pages.length; ti++) textures.push(makeTexture(gl, pages[ti].image));
-        var atlas = window.makeSpineAtlas(spine, atlasText, pages, textures);
-        var loader = new spine.AtlasAttachmentLoader(atlas);
-        var lower = map.main.name.toLowerCase();
-        var data;
-        if (lower.endsWith(".skel") || lower.endsWith(".skel.bytes")) {
-            var buffer = await window.readFileAsArrayBuffer(map.main);
-            var bin = new spine.SkeletonBinary(loader);
-            bin.scale = 1;
-            data = bin.readSkeletonData(new Uint8Array(buffer));
-        } else {
-            var text = await window.readFileAsText(map.main);
-            var json = new spine.SkeletonJson(loader);
-            json.scale = 1;
-            var parsed = JSON.parse(text);
-            try { data = json.readSkeletonData(parsed); }
-            catch (e3) { data = json.readSkeletonData(text); }
-        }
-        var made = makeSkeleton(data);
-        made.label = label || map.main.name;
-        return made;
     }
 
     function onComplete(entry) {
@@ -595,6 +547,7 @@
 
     window.stageCompare = {
         clear: function () {
+            for (const extra of extras) extra.dispose?.();
             extras = [];
             layout = null;
             this._spacing = 0;
@@ -665,15 +618,24 @@
                 if (window.switchSpineFile) window.switchSpineFile(index);
                 return;
             }
-            if (index === window.spineActiveIndex) {
+            if (group.files === window.currentSpineFiles) {
                 this.addClone();
                 return;
             }
+            var asset;
             try {
-                var made = await loadExtraFiles(group.files, group.displayName || group.name);
-                made.label = group.displayName || group.name || made.label;
+                asset = await loadExtraAsset(group);
+                if (groups !== window.spineFileGroups) {
+                    asset.dispose();
+                    return;
+                }
+                var made = makeSkeleton(asset.data);
+                made.dispose = asset.dispose;
+                made.label = group.displayName || group.name;
                 pushExtra(made);
             } catch (e) {
+                asset?.dispose();
+                if (e.name === "AbortError") return;
                 var msg = e && e.message ? e.message : String(e);
                 if (window.log) window.log(t("stage.fail", { msg: msg }), "stage.fail", { msg: msg });
             }

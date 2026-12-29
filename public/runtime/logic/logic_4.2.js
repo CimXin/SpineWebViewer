@@ -455,8 +455,11 @@ window.startSpine42 = async function(canvas, files) {
             gl.blendFunc(pma ? gl.ONE : gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
             batcher.begin(shader);
-            renderer.draw(batcher, skeleton);
-            if (window.stageCompare) window.stageCompare.draw(function (sk) { renderer.draw(batcher, sk); }, dt);
+            const drawOne = (sk) => renderer.draw(batcher, sk);
+            window.spineAttachments?.draw("back", drawOne, dt);
+            drawOne(skeleton);
+            window.spineAttachments?.draw("front", drawOne, dt);
+            if (window.stageCompare) window.stageCompare.draw(drawOne, dt);
             batcher.end();
             shader.unbind();
 

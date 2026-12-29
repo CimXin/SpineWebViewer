@@ -108,6 +108,15 @@ Language: **中文 | EN** is at the bottom-left of the page. The first visit is 
 
 Exporting a PNG sequence or a GIF asks the browser for a save folder (File System Access API). Keep this tab in the foreground while the export runs.
 
+## Attach a Spine skeleton to a bone
+
+1. Select the main skeleton. Under **Hierarchy**, select a bone and click **Attach Spine**. Pick a loaded skeleton or click **＋** to add files. A bone can hold multiple attachments.
+2. Choose an animation, skin, offset, scale, rotation and layer. Changes preview live. Cancel restores the previous settings. Attachments follow bone rotation, scale and the main animation time by default. Turn off **Sync timeline** for independent playback that still respects pause.
+3. Click an attachment name in the tree to edit it. Hide or show each attachment separately, or click **×** to remove it.
+4. Before switching skeletons, reloading or clearing the list, click the download icon beside the search field to save a `.attachments.json` file. It stores settings and references only. To restore, load the original files, select the main skeleton and click the upload icon. A successful import replaces the current attachments.
+
+Use the same Spine major and minor version for both skeletons, such as 3.8.x. Versions 3.6 and 3.7 require JSON. Attachments are preview-only. PNG, GIF and WebM exports include only the main skeleton.
+
 ## Preview from a URL
 
 If the page URL contains an http(s) link, the viewer fetches and previews that Spine as soon as it loads. No file picker. With none of these parameters, the page still opens a folder by hand, as before.

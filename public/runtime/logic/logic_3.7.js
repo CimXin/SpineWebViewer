@@ -286,8 +286,11 @@ function render37() {
         }
 
         batcher.begin(shader);
-        skeletonRenderer.draw(batcher, skeleton);
-        if (window.stageCompare) window.stageCompare.draw(function (sk) { skeletonRenderer.draw(batcher, sk); }, delta);
+        const drawOne = (sk) => skeletonRenderer.draw(batcher, sk);
+        window.spineAttachments?.draw("back", drawOne, delta);
+        drawOne(skeleton);
+        window.spineAttachments?.draw("front", drawOne, delta);
+        if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
         batcher.end();
         shader.unbind();
 

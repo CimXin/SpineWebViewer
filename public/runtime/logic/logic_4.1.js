@@ -278,8 +278,11 @@ function render41() {
         }
         const pma = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
         renderer.begin();
-        renderer.drawSkeleton(skeleton, pma);
-        if (window.stageCompare) window.stageCompare.draw(function (sk) { renderer.drawSkeleton(sk, pma); }, delta);
+        const drawOne = (sk) => renderer.drawSkeleton(sk, pma);
+        window.spineAttachments?.draw("back", drawOne, delta);
+        drawOne(skeleton);
+        window.spineAttachments?.draw("front", drawOne, delta);
+        if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
         renderer.end();
 
         // === 绘制骨骼调试线 (导出时不绘制) ===

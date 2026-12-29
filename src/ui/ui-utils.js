@@ -46,7 +46,9 @@ window.switchSpineFile = function(index) {
     if(!window.spineFileGroups) return;
     const group = window.spineFileGroups[index];
     if(!group) return;
+    window.spineActiveIndex = index;
     const files = group.files;
+    if (files === window.currentSpineFiles && window.spineAttachments?.hasItems()) return;
     loadSpineGroup(files);
     
     const items = document.querySelectorAll('.file-item');

@@ -2,6 +2,7 @@
    Light and dark sections, 1px frames, crop marks, no glass or glow. */
 
 :root {
+    --inspector-width: clamp(300px, 50vw - 306px, 360px);
     --paper: #f6f6f4;
     --paper-2: #ffffff;
     --ink: #111111;
@@ -429,7 +430,7 @@ input[type=checkbox] {
     top: 16px;
     right: 16px;
     bottom: 88px;
-    width: 300px;
+    width: var(--inspector-width);
     z-index: 10;
     display: none;
     flex-direction: column;
@@ -772,6 +773,163 @@ body:has(#ui[style*="display:block"]) .origin-overlay {
     text-overflow: ellipsis;
 }
 #bone-skin-label { font: 12px var(--font-mono); color: #e8e8e6; }
+
+/* Bone attachments share the inspector, with a live editor over its right edge. */
+#ui #attachment-add {
+    flex: none;
+    height: 28px;
+    font-size: 12px;
+    padding: 0 9px;
+    background: var(--field) !important;
+    color: var(--ink) !important;
+    border-color: var(--field) !important;
+}
+#ui #attachment-add:hover { background: var(--paper) !important; }
+#bone-group .bone-tools { gap: 6px; }
+#attachment-load, #attachment-save { width: 30px; flex: none; }
+#ui #attachment-save:disabled {
+    color: #999 !important;
+    background: transparent !important;
+    border-color: #444 !important;
+    cursor: default;
+}
+#attachment-feedback {
+    font-size: 12px;
+    color: var(--field);
+    padding: 0 2px 8px;
+    overflow-wrap: anywhere;
+    max-height: 4em;
+    overflow: auto;
+}
+.attachment-count {
+    color: var(--field);
+    background: #263131;
+    padding: 0 5px;
+    line-height: 16px;
+    font-size: 11px;
+}
+.attachment-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 142px;
+    height: 26px;
+    background: #172020;
+    padding: 0 3px 0 6px;
+}
+.attachment-row::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: var(--field);
+    transform: rotate(45deg);
+    margin: 0 3px 0 1px;
+    flex: none;
+}
+#ui .attachment-row button {
+    height: 22px;
+    padding: 0 4px;
+    border: 0 !important;
+    font: 11px var(--font-body);
+}
+#ui .attachment-row .attachment-edit {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: 12px var(--font-mono);
+}
+.attachment-row.is-hidden .attachment-edit { text-decoration: line-through; opacity: .65; }
+#ui .attachment-row .attachment-remove { font-size: 17px; width: 22px; }
+#attachment-dialog {
+    --rule: 1px solid #454545;
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    left: auto;
+    bottom: auto;
+    margin: 0;
+    padding: 0;
+    width: min(100vw - 34px, max(360px, var(--inspector-width)));
+    max-height: calc(100dvh - 36px);
+    color-scheme: dark;
+    color: #f4f4f2;
+    background-color: var(--stage-2);
+    border: 1px solid #bdbdbd;
+    overflow: auto;
+    font-size: 12px;
+}
+#attachment-dialog::backdrop { background: rgba(0,0,0,.14); }
+#attachment-dialog::-webkit-scrollbar-thumb { background: var(--field); }
+#attachment-dialog header, #attachment-dialog footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+}
+#attachment-dialog header { justify-content: space-between; border-bottom: var(--rule); }
+#attachment-title { font-size: 14px; margin: 0; font-weight: 600; }
+#attachment-dialog footer { justify-content: flex-end; border-top: var(--rule); }
+#attachment-dialog button {
+    height: 30px;
+    border: 1px solid #8d8d8d;
+    background: transparent;
+    color: inherit;
+    padding: 0 14px;
+    font-size: 12px;
+}
+#attachment-dialog #attachment-confirm { background: var(--field); color: var(--ink); }
+#attachment-dialog :is(#attachment-browse, #attachment-close) {
+    font-size: 17px;
+    width: 30px;
+    padding: 0;
+}
+#attachment-dialog #attachment-close { border-color: transparent; font-size: 22px; }
+#attachment-dialog button:enabled:hover, #attachment-dialog #attachment-confirm:enabled:hover {
+    background: var(--paper);
+    color: var(--ink);
+}
+#attachment-dialog button:disabled { opacity: .55; cursor: default; }
+.attachment-fields { display: grid; gap: 10px; padding: 16px; }
+.attachment-fields > label, .attachment-pair, .attachment-source {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    color: #d0d0d0;
+}
+.attachment-source { grid-template-columns: 78px minmax(0,1fr) 30px; }
+.attachment-fields hr { border: 0; border-top: var(--rule); margin: 4px 0; }
+#attachment-dialog select, #attachment-dialog input[type=number] {
+    height: 30px;
+    padding: 4px 7px;
+    background: #1a1a1a;
+    color: var(--paper);
+    border: 1px solid #666;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+#attachment-dialog :is(select, input):focus-visible { outline: 1px solid var(--field); }
+.attachment-pair { grid-template-columns: 78px repeat(2, minmax(0, 1fr)); }
+.attachment-pair label, .attachment-flags label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.attachment-pair label { font-family: var(--font-mono); color: var(--field); }
+.attachment-flags {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    padding: 7px 0;
+}
+.attachment-flags input { margin: 0; accent-color: var(--field); }
+#attachment-status { color: var(--field); line-height: 1.5; overflow-wrap: anywhere; }
+#attachment-status.error, #attachment-feedback.error { color: #ffac93; }
 
 /* Effect manager: light window chrome */
 #effect-panel {
@@ -1358,7 +1516,7 @@ h1, .splash-title {
     display: none;
     position: fixed;
     top: 16px;
-    right: 332px;
+    right: calc(var(--inspector-width) + 32px);
     z-index: 40;
     min-width: 168px;
     padding: 8px 10px;

@@ -129,7 +129,7 @@
 </label>
 
     <!-- 特效管理面板 (重构版 - 可拖动 + 右侧定位) -->
-    <div id="effect-panel" class="panel marks" style="position:fixed; top:auto; bottom:120px; right:320px; width:600px; height:520px; display:none; z-index:200; flex-direction:column; padding:0; overflow:hidden; transform-origin: bottom right;">
+    <div id="effect-panel" class="panel marks" style="position:fixed; top:auto; bottom:120px; right:calc(var(--inspector-width) + 20px); width:600px; height:520px; display:none; z-index:200; flex-direction:column; padding:0; overflow:hidden; transform-origin: bottom right;">
         
         <!-- 顶部标题栏 (添加 ID 用于拖动句柄) -->
         <div id="effect-panel-header" style="background:rgba(0,0,0,0.5); padding:10px 15px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #444; cursor: move; user-select: none;">
@@ -390,7 +390,15 @@
                     <input type="search" id="bone-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="hier.search" data-i18n-aria="hier.search">
                 </label>
                 <button type="button" id="bone-fold-all"></button>
+                <button type="button" id="attachment-load" data-i18n-aria="attachment.load" data-i18n-title="attachment.load">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 10v4h12v-4M8 11V2M4 6l4-4 4 4"/></svg>
+                </button>
+                <input type="file" id="attachment-file" accept=".json,application/json" hidden>
+                <button type="button" id="attachment-save" data-i18n-aria="attachment.save" data-i18n-title="attachment.save" disabled>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 10v4h12v-4M8 2v9M4 7l4 4 4-4"/></svg>
+                </button>
             </div>
+            <div id="attachment-feedback" role="status" hidden></div>
             <div id="bone-tree" class="bone-tree"></div>
             <div class="bone-footer">
                 <div id="bone-skin-bar" hidden>
@@ -400,6 +408,7 @@
                             <span id="bone-skin-note" hidden></span>
                         </div>
                         <button type="button" id="bone-skin-toggle"></button>
+                        <button type="button" id="attachment-add" data-i18n="attachment.add">挂载 Spine</button>
                     </div>
                 </div>
                 <span class="bone-tree-hint" data-i18n="hier.select" data-i18n-title="hier.hint"></span>
@@ -750,6 +759,54 @@
         </div>
     </div>
 
+    <dialog id="attachment-dialog" aria-labelledby="attachment-title">
+        <form id="attachment-form">
+            <header>
+                <h2 id="attachment-title"></h2>
+                <button type="button" id="attachment-close" data-i18n-aria="remote.close">×</button>
+            </header>
+            <div class="attachment-fields">
+                <label><span data-i18n="attachment.anchor"></span><select name="bone" required></select></label>
+                <div class="attachment-source">
+                    <label for="attachment-resource" data-i18n="attachment.resource"></label>
+                    <select id="attachment-resource" name="resource" required autofocus></select>
+                    <button type="button" id="attachment-browse" data-i18n-aria="attachment.browse" data-i18n-title="attachment.browse">＋</button>
+                    <input type="file" id="attachment-files" multiple hidden>
+                </div>
+                <label><span data-i18n="attachment.animation"></span><select name="animation"></select></label>
+                <label><span data-i18n="attachment.skin"></span><select name="skin"></select></label>
+                <hr>
+                <div class="attachment-pair">
+                    <span data-i18n="attachment.offset"></span>
+                    <label>X<input type="number" name="x" step="any" required></label>
+                    <label>Y<input type="number" name="y" step="any" required></label>
+                </div>
+                <div class="attachment-pair">
+                    <span data-i18n="attachment.scale"></span>
+                    <label>X<input type="number" name="scaleX" step="any" required></label>
+                    <label>Y<input type="number" name="scaleY" step="any" required></label>
+                </div>
+                <label><span data-i18n="attachment.rotation"></span><input type="number" name="rotation" step="any" required></label>
+                <label><span data-i18n="attachment.layer"></span>
+                    <select name="layer">
+                        <option value="front" data-i18n="attachment.front"></option>
+                        <option value="back" data-i18n="attachment.back"></option>
+                    </select>
+                </label>
+                <div class="attachment-flags">
+                    <label><input type="checkbox" name="followRotation"><span data-i18n="attachment.followRotation"></span></label>
+                    <label><input type="checkbox" name="followScale"><span data-i18n="attachment.followScale"></span></label>
+                    <label><input type="checkbox" name="loop"><span data-i18n="attachment.loop"></span></label>
+                    <label data-i18n-title="attachment.syncTip"><input type="checkbox" name="sync"><span data-i18n="attachment.sync"></span></label>
+                </div>
+                <div id="attachment-status" role="status"></div>
+            </div>
+            <footer>
+                <button type="button" id="attachment-cancel" data-i18n="sheet.cancel"></button>
+                <button type="submit" id="attachment-confirm" disabled></button>
+            </footer>
+        </form>
+    </dialog>
     <div class="corner-dock">
         <a id="github-link" class="github-link" href="https://github.com/CimXin/SpineWebViewer" target="_blank" rel="noopener noreferrer" title="在 GitHub 上打开本仓库" aria-label="在 GitHub 上打开本仓库" data-i18n-title="nav.github" data-i18n-aria="nav.github">
             <svg viewBox="0 0 16 16" aria-hidden="true">

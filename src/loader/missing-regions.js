@@ -84,6 +84,13 @@ function wrapSkeletonRead(Ctor) {
     if (!proto || proto.__missingRegionWrapped || typeof proto.readSkeletonData !== "function") return;
     var orig = proto.readSkeletonData;
     proto.readSkeletonData = function () {
+        // Reading a preview must not clear or replace the primary skeleton's warning.
+        if (this.attachmentMissingRegions) {
+            var previous = window.__missingAtlasRegions;
+            window.__missingAtlasRegions = this.attachmentMissingRegions;
+            try { return orig.apply(this, arguments); }
+            finally { window.__missingAtlasRegions = previous; }
+        }
         if (window.resetMissingAtlasRegions) window.resetMissingAtlasRegions();
         var data = orig.apply(this, arguments);
         if (window.reportMissingAtlasRegions) window.reportMissingAtlasRegions();

@@ -71,6 +71,50 @@ function bootBoneTree() {
         if (selected !== position.selected) revealSelection();
     }
 
+    function setBranch(row, branch) {
+        const marker = document.createElement(branch ? "button" : "span");
+        marker.className = branch ? "bone-branch" : "bone-leaf";
+        if (row.marker) row.marker.replaceWith(marker);
+        else row.line.appendChild(marker);
+        row.marker = marker;
+        row.arrow = branch ? marker : null;
+        row.folded = false;
+        if (!branch) {
+            row.children?.remove();
+            row.children = null;
+            return;
+        }
+        marker.type = "button";
+        marker.onclick = () => {
+            row.folded = !row.folded;
+            filterTree();
+        };
+        row.children = document.createElement("ul");
+        row.li.appendChild(row.children);
+    }
+
+    function syncAttachments(row, attached, reveal) {
+        if (!attached.length && !row.mounts) return;
+        row.mounts?.remove();
+        row.count?.remove();
+        row.mounts = row.count = null;
+        if (!attached.length) {
+            if (!row.children.childElementCount) setBranch(row, false);
+            return;
+        }
+        if (!row.children) setBranch(row, true);
+        row.count = document.createElement("span");
+        row.count.className = "attachment-count";
+        row.count.textContent = String(attached.length);
+        row.line.appendChild(row.count);
+        row.mounts = document.createElement("li");
+        row.children.prepend(row.mounts);
+        for (const item of attached) row.mounts.appendChild(window.spineAttachments.createRow(item));
+        if (reveal) {
+            for (let node = row; node; node = node.parent) node.folded = false;
+        }
+    }
+
     function buildTree(bones) {
         const list = document.createElement("ul");
         const used = new Set();
@@ -88,9 +132,6 @@ function bootBoneTree() {
             const line = document.createElement("div");
             line.className = "bone-tree-row";
             const kids = bone.children?.length ? bone.children : children.get(bone);
-            const branch = kids?.length > 0;
-            const arrow = document.createElement(branch ? "button" : "span");
-            arrow.className = branch ? "bone-branch" : "bone-leaf";
             const button = document.createElement("button");
             button.type = "button";
             button.className = "bone-tree-node";
@@ -101,23 +142,13 @@ function bootBoneTree() {
                 window.viewerConfig.highlightBone = window.viewerConfig.highlightBone === name ? null : name;
                 syncSelection();
             };
-            line.appendChild(arrow);
-            line.appendChild(button);
             li.appendChild(line);
             ul.appendChild(li);
-            const row = { bone, name, parent, li, button, folded: false };
+            const row = { bone, name, parent, li, line, button };
             rows.push(row);
-            if (branch) {
-                row.arrow = arrow;
-                row.children = document.createElement("ul");
-                arrow.type = "button";
-                arrow.onclick = () => {
-                    row.folded = !row.folded;
-                    filterTree();
-                };
-                li.appendChild(row.children);
-                kids.forEach((child) => appendBone(row.children, child, row));
-            }
+            setBranch(row, kids?.length > 0);
+            line.appendChild(button);
+            kids?.forEach((child) => appendBone(row.children, child, row));
         }
 
         for (const bone of bones) if (!bone.parent) appendBone(list, bone, null);
@@ -218,7 +249,7 @@ function bootBoneTree() {
         tools.setBoneSkinHidden(name, !tools.isBoneSkinHidden(name));
     });
 
-    window.refreshBoneTree = function () {
+    window.refreshBoneTree = function (revealAttachment) {
         if (skeleton !== window.skeleton) {
             if (skeleton) window.viewerConfig.highlightBone = null;
             skeleton = window.skeleton;
@@ -229,7 +260,9 @@ function bootBoneTree() {
             buildTree(skeleton?.bones || []);
             tree.scrollTop = tree.scrollLeft = 0;
         }
+        const mounts = window.spineAttachments?.byBone();
         for (const row of rows) {
+            if (mounts) syncAttachments(row, mounts.get(row.bone) || [], row.bone === revealAttachment);
             const hidden = window.debugTools.boneHidesSkin(row.bone);
             row.button.classList.toggle("skin-hidden", hidden);
             if (hidden && !row.mark) {
@@ -245,8 +278,13 @@ function bootBoneTree() {
         }
         syncSelection();
         if (group) {
+            if (revealAttachment && search.value && !selected?.name.toLowerCase().includes(search.value.trim().toLowerCase())) {
+                search.value = "";
+                beforeSearch = null;
+            }
             filterTree();
             syncMode();
+            if (revealAttachment) selected?.mounts?.lastElementChild?.scrollIntoView({ block: "nearest" });
         }
     };
     window.refreshBoneTree();
