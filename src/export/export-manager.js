@@ -1,27 +1,13 @@
 // ==========================================
 // 序列帧/GIF/WebM 导出逻辑 (支持批量)
 // ==========================================
-window.exportSequence = async function() {
-    if(!window.animControl) return;
-
+export async function exportSequence(rootDirHandle, format) {
     // UI Read
     const prefix = document.getElementById('export-prefix').value || "anim";
     const digits = parseInt(document.getElementById('export-digits').value);
-    const format = document.getElementById('export-format').value; 
     const scaleInput = document.getElementById('export-scale');
     const scale = scaleInput ? parseFloat(scaleInput.value) || 1.0 : 1.0;
     const isBatch = document.getElementById('export-batch').checked;
-
-    if(!window.skeleton) {
-            alert(window.t("export.noSkel"));
-            return;
-    }
-
-    // 1. Directory Picker
-    let rootDirHandle;
-    try {
-        rootDirHandle = await window.showDirectoryPicker();
-    } catch(e) { return; } 
 
     // Setup Modal
     const modal = document.getElementById('export-modal');
@@ -29,9 +15,6 @@ window.exportSequence = async function() {
     const status = document.getElementById('export-status');
     const modalTitle = modal.querySelector('h2');
     
-    modal.style.display = 'flex';
-    modalTitle.innerText = window.t("export.init");
-
     // Global State Backup
     const wasPlaying = window.animControl.isPlaying;
     window.animControl.isPlaying = false;
@@ -335,6 +318,7 @@ window.exportSequence = async function() {
                 return;
             }
 
+            const { WebMMuxer } = await import("./webm-muxer.js");
             const muxer = new WebMMuxer({
                 target: 'buffer',
                 video: {

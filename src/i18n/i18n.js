@@ -8,6 +8,7 @@
             "splash.player": "播放器",
             "splash.openFolder": "打开动画文件夹",
             "splash.openLocal": "打开本地文件夹",
+            "status.initializing": "正在初始化…",
             "status.wait": "等待文件...",
             "origin.title": "原点坐标轴",
             "fx.title": "⚡ 特效管理器",
@@ -274,6 +275,7 @@
             "splash.player": "Player",
             "splash.openFolder": "Open animation folder",
             "splash.openLocal": "Open local folder",
+            "status.initializing": "Initializing…",
             "status.wait": "Waiting for files...",
             "origin.title": "Origin axes",
             "fx.title": "⚡ Effect manager",
@@ -596,8 +598,6 @@
             var vars = {};
             try { vars = JSON.parse(log.dataset.i18nVars || "{}"); } catch (e) {}
             log.textContent = window.t(log.dataset.i18nKey, vars);
-        } else if (log && !log.dataset.touched) {
-            log.textContent = window.t("status.wait");
         }
         var phy = document.getElementById("btn-reset-phy");
         if (phy) phy.textContent = window.t("physics.reset");

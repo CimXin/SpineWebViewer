@@ -162,7 +162,7 @@ window.loadSpineGroup = async function(files, forceVersion = null) {
 const spineRuntimePromises = {};
 const spineLogicPromises = {};
 
-function loadClassicScript(src) {
+export function loadClassicScript(src) {
     return new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.src = src;

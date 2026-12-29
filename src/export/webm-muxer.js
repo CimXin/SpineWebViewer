@@ -2,7 +2,7 @@
  * 内嵌 Mini WebM Muxer (解决内网/离线无法加载插件的问题)
  * 支持 VP9 + AlphaMode = 1 (Unity 透明视频专用)
  */
-class WebMMuxer {
+export class WebMMuxer {
     constructor(options) {
         this.target = options.target || 'buffer';
         this.width = options.video.width;

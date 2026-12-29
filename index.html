@@ -21,7 +21,47 @@
         html, body { margin: 0; background: #f6f6f4; }
         #ui, #controls, #file-panel, #effect-panel, #export-modal, #sheet-modal { display: none; }
     </style>
-    <script src="%BASE_URL%vendor/gif/gif.js"></script>
+    <script id="file-input-bootstrap">
+        // 拖放数据只在事件内可读。先取出文件或目录条目，等查看器就绪后按顺序导入。
+        (() => {
+            let queue = new Promise(resolve => {
+                window.enableFileImports = () => {
+                    delete window.enableFileImports;
+                    resolve();
+                };
+            });
+            // 入口是静态模块，DOMContentLoaded 前就应完成初始化。
+            document.addEventListener("DOMContentLoaded", () => {
+                if (!window.enableFileImports) return;
+                delete window.enableFileImports;
+                queue = null;
+                document.getElementById("log").textContent = document.documentElement.lang === "en"
+                    ? "Viewer failed to start. Reload the page."
+                    : "查看器初始化失败，请刷新页面重试。";
+            });
+
+            function enqueue(files, entries) {
+                if (!queue) return;
+                queue = queue.then(() => window.handleFiles(files, entries)).catch(err => {
+                    console.error(err);
+                    window.log(null, "file.openFail", { msg: err.message || String(err) });
+                });
+            }
+            document.addEventListener("dragover", event => event.preventDefault());
+            document.addEventListener("drop", event => {
+                event.preventDefault();
+                const data = event.dataTransfer;
+                const entries = Array.from(data.items || [], item => item.webkitGetAsEntry?.()).filter(Boolean);
+                enqueue(entries.length ? [] : Array.from(data.files), entries);
+            });
+            document.addEventListener("change", event => {
+                const input = event.target;
+                if (input.id !== "folder-input" && input.id !== "files-input") return;
+                enqueue(Array.from(input.files));
+                input.value = "";
+            });
+        })();
+    </script>
 </head>
 <body>
 <div id="drop-zone">
@@ -52,7 +92,10 @@
     </section>
 </div>
 
-<div id="log" data-i18n="status.wait">等待文件...</div>
+<div id="log" data-i18n="status.initializing">正在初始化…</div>
+<script>
+    if (document.documentElement.lang === "en") document.getElementById("log").textContent = "Initializing…";
+</script>
 
 <div id="canvas-wrapper">
     <!-- 背景参考图层 -->

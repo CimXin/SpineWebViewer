@@ -1,72 +1,60 @@
 import "./styles/app.css";
 
-import i18nUrl from "./i18n/i18n.js?url";
-import globalsUrl from "./state/globals.js?url";
-import uiUtilsUrl from "./ui/ui-utils.js?url";
-import debugUrl from "./viewer/debug-renderer.js?url";
-import debugToolsUrl from "./viewer/debug-tools.js?url";
-import boneTreeUrl from "./viewer/bone-tree.js?url";
-import animControlUrl from "./viewer/anim-control.js?url";
-import animDirectorUrl from "./viewer/anim-director.js?url";
-import viewUrl from "./viewer/view-manager.js?url";
-import configUrl from "./config/config-manager.js?url";
-import atlasPagesUrl from "./loader/atlas-pages.js?url";
-import missingRegionsUrl from "./loader/missing-regions.js?url";
-import filesUrl from "./files/file-handler.js?url";
-import loaderUrl from "./loader/spine-loader.js?url";
-import tracksUrl from "./viewer/animation-manager.js?url";
-import effectsUrl from "./effects/effect-system.js?url";
-import eventsUrl from "./effects/event-system.js?url";
-import webmUrl from "./export/webm-muxer.js?url";
-import exportUrl from "./export/export-manager.js?url";
-import remoteSpineUrl from "./loader/remote-spine.js?url";
-import bootUrl from "./boot.js?url";
+// 依赖按导入顺序初始化，生产构建由 Vite 合并为一个入口。
+import "./i18n/i18n.js";
+import "./state/globals.js";
+import "./ui/ui-utils.js";
+import "./viewer/debug-renderer.js";
+import "./viewer/debug-tools.js";
+import "./viewer/bone-tree.js";
+import "./viewer/anim-control.js";
+import "./viewer/anim-director.js";
+import "./viewer/view-manager.js";
+import "./loader/atlas-pages.js";
+import "./loader/missing-regions.js";
+import { loadClassicScript } from "./loader/spine-loader.js";
+import "./files/file-handler.js";
+import "./viewer/animation-manager.js";
+import "./effects/effect-system.js";
+import "./effects/event-system.js";
+import "./config/config-manager.js";
+import "./boot.js";
 
 window.__ASSET_BASE__ = import.meta.env.BASE_URL;
 
-function loadClassic(src) {
-    return new Promise((resolve, reject) => {
-        const el = document.createElement("script");
-        el.src = src;
-        el.async = false;
-        el.onload = () => resolve();
-        el.onerror = () => reject(new Error(window.t ? window.t("status.script", { msg: src }) : src));
-        document.body.appendChild(el);
-    });
+if (!document.getElementById("log").dataset.touched) window.log(null, "status.wait");
+window.enableFileImports();
+
+if (location.search) {
+    import("./loader/remote-spine.js")
+        .then(() => window.autoLoadSpineFromQuery())
+        .catch(err => window.log(null, "status.script", { msg: err.message }));
 }
 
-const scripts = [
-    i18nUrl,
-    globalsUrl,
-    uiUtilsUrl,
-    debugUrl,
-    debugToolsUrl,
-    boneTreeUrl,
-    animControlUrl,
-    animDirectorUrl,
-    viewUrl,
-    configUrl,
-    atlasPagesUrl,
-    missingRegionsUrl,
-    filesUrl,
-    loaderUrl,
-    tracksUrl,
-    effectsUrl,
-    eventsUrl,
-    webmUrl,
-    exportUrl,
-    remoteSpineUrl,
-    bootUrl,
-];
+window.exportSequence = async function () {
+    if (!window.skeleton) return alert(window.t("export.noSkel"));
 
-async function start() {
-    for (const src of scripts) {
-        await loadClassic(src);
+    // 选择目录需要用户激活，必须在等待导出模块下载前调用。
+    let directory;
+    try {
+        directory = await window.showDirectoryPicker();
+    } catch (err) {
+        if (err.name !== "AbortError") alert(window.t("export.fail", { msg: err.message }));
+        return;
     }
-}
 
-start().catch((err) => {
-    console.error(err);
-    const log = document.getElementById("log");
-    if (log) log.textContent = err.message || String(err);
-});
+    const format = document.getElementById("export-format").value;
+    const modal = document.getElementById("export-modal");
+    modal.querySelector("h2").textContent = window.t("export.init");
+    modal.style.display = "flex";
+    try {
+        const [manager] = await Promise.all([
+            import("./export/export-manager.js"),
+            format === "gif" && !window.GIF && loadClassicScript(window.__ASSET_BASE__ + "vendor/gif/gif.js"),
+        ]);
+        await manager.exportSequence(directory, format);
+    } catch (err) {
+        modal.style.display = "none";
+        alert(window.t("export.fail", { msg: err.message || String(err) }));
+    }
+};

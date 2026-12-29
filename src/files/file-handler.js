@@ -30,21 +30,6 @@ window.openNativeFolder = async function() {
     }
 };
 
-document.body.addEventListener('dragover', e => e.preventDefault());
-document.body.addEventListener('drop', e => {
-    e.preventDefault();
-    collectDroppedFiles(e.dataTransfer).then(files => handleFiles(files));
-});
-
-document.getElementById('folder-input').addEventListener('change', e => {
-    handleFiles(e.target.files);
-    e.target.value = '';
-});
-document.getElementById('files-input').addEventListener('change', e => {
-    handleFiles(e.target.files);
-    e.target.value = '';
-});
-
 window.forceSwitchVersion = function(ver) {
     if (!window.currentSpineFiles) return;
     log(window.t("file.switchVer", { v: ver }), "file.switchVer", { v: ver });
@@ -323,16 +308,10 @@ async function walkEntry(entry, prefix) {
     return nested.flat();
 }
 
-async function collectDroppedFiles(dataTransfer) {
-    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
-    const entries = items.map(item => item.webkitGetAsEntry && item.webkitGetAsEntry()).filter(Boolean);
-    if (!entries.length) return Array.from(dataTransfer.files || []);
-    const groups = await Promise.all(entries.map(entry => walkEntry(entry, '')));
-    return groups.flat();
-}
-
-window.handleFiles = async function(files) {
-    const list = Array.from(files || []);
+window.handleFiles = async function(files, entries = []) {
+    const list = entries.length
+        ? (await Promise.all(entries.map(entry => walkEntry(entry, '')))).flat()
+        : Array.from(files || []);
     if (!list.length) return;
 
     const atlasTexts = new Map();

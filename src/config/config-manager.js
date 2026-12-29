@@ -148,5 +148,5 @@ function bootConfig() {
     loadConfig();
 }
 
-if (document.readyState === 'complete') bootConfig();
-else window.addEventListener('load', bootConfig);
+// 模块执行时 DOM 已解析，先恢复配置再处理启动期间收到的文件。
+bootConfig();
