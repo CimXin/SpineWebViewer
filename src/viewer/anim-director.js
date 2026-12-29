@@ -4,7 +4,6 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
 (function () {
     var mode = "loop";
     var extras = [];
-    var markName = null;
 
     function t(key, vars) {
         return window.t ? window.t(key, vars) : key;
@@ -101,6 +100,16 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
             empty.textContent = t("anim.queueEmpty");
             el.appendChild(empty);
         }
+    }
+
+    function refreshTrack(entry) {
+        // TrackEntry 属于当前动画状态，跨骨架切换时不保留旧动画的引用。
+        var st = state();
+        if (st) st.__markedEntry = entry;
+        var select = document.getElementById("anim-select");
+        if (entry && select) select.value = entry.animation.name;
+        refreshMarks();
+        refreshQueue();
     }
 
     function addMark(box, pct, kind, title) {
@@ -424,13 +433,15 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
     function pingpongTick(entry) {
         var ctrl = window.animControl;
         if (!ctrl || !ctrl.isPlaying || ctrl.isScrubbing) return;
-        if (readMode() !== "pingpong" || !entry || entry.next) return;
+        if (mode !== "pingpong" || !entry) return;
         if ("reverse" in entry) return;
         if ((entry.timeScale || 1) < 0 && entry.trackTime <= 0.0001) {
             entry.timeScale = Math.abs(entry.timeScale || 1) || 1;
             entry.trackTime = 0;
             entry.animationLast = -1;
             entry.trackLast = 0;
+            // 3.x 用负倍速倒放，回到起点才能接上倒放期间新排入的动画。
+            if (entry.next) entry.next.delay = 0;
         }
     }
 
@@ -441,12 +452,16 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
             if (st && !st.__animDirector && typeof st.addListener === "function") {
                 st.__animDirector = true;
                 st.addListener({ complete: onComplete });
+                window.eventSystem?.attach(st);
             }
+            var entry = currentEntry();
+            if (entry) entry.loop = loopFor(readMode());
+            window.animControl.resetClock();
+            window.animControl.releaseHold();
+            window.animControl.showTrack(entry);
             fillQueueSelect();
-            refreshQueue();
             refreshStage();
-            markName = null;
-            refreshMarks();
+            refreshTrack(entry);
         },
         playPrimary: function (name) {
             var st = state();
@@ -461,10 +476,9 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 if ("reverse" in entry) entry.reverse = false;
                 if (entry.timeScale < 0) entry.timeScale = Math.abs(entry.timeScale || 1);
             }
-            if (window.animControl) window.animControl.releaseHold();
-            markName = null;
-            refreshMarks();
-            refreshQueue();
+            window.animControl.releaseHold();
+            window.animControl.showTrack(entry);
+            refreshTrack(entry);
             return entry;
         },
         enqueue: function () {
@@ -496,12 +510,16 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
             mode = next || readMode();
             var entry = currentEntry();
             if (!entry) return;
-            entry.loop = mode === "loop";
+            // 循环多次后 trackTime 已超过动画长度，切换模式时保持当前姿势。
+            if (entry.loop && mode !== "loop") entry.trackTime = entry.getAnimationTime();
+            if (entry.reverse && mode !== "pingpong") entry.trackTime = entry.animation.duration - entry.getAnimationTime();
+            for (var pending = entry; pending; pending = pending.next) pending.loop = mode === "loop";
             if (mode !== "pingpong") {
                 if ("reverse" in entry) entry.reverse = false;
                 if (entry.timeScale < 0) entry.timeScale = Math.abs(entry.timeScale || 1);
-            } else {
-                entry.loop = false;
+            } else if (entry.trackTime >= entry.animation.duration) {
+                // 一次播放已经结束，不会再次收到 complete。
+                onComplete(entry);
             }
         },
         setupPose: function () {
@@ -509,29 +527,20 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
             var st = state();
             if (!sk) return;
             try { if (st && st.clearTracks) st.clearTracks(); } catch (e) {}
+            document.getElementById("extra-tracks-container").replaceChildren();
+            window.trackCounter = 1;
             try { sk.setToSetupPose(); } catch (e2) {}
             try { if (sk.setSlotsToSetupPose) sk.setSlotsToSetupPose(); } catch (e3) {}
             updateWorld(sk);
             if (window.animControl) {
                 window.animControl.pauseForStep();
                 window.animControl.releaseHold();
-                window.animControl.currentTime = 0;
-                window.animControl.duration = 0;
                 window.animControl.updateUI(0, 0);
             }
-            markName = null;
-            refreshMarks();
-            refreshQueue();
+            refreshTrack(null);
         },
-        tick: function () {
-            var entry = currentEntry();
-            var anim = entry && entry.animation;
-            var name = anim && anim.name ? anim.name : "";
-            if (name !== markName) {
-                markName = name;
-                refreshMarks();
-                refreshQueue();
-            }
+        tick: function (entry) {
+            if (state()?.__markedEntry !== entry) refreshTrack(entry);
             pingpongTick(entry);
         },
         refresh: function () {

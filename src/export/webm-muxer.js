@@ -11,6 +11,7 @@ export class WebMMuxer {
         this.codec = options.video.codec || 'V_VP9'; // 'V_VP8' or 'V_VP9'
         
         this.chunks = [];
+        this.frameDuration = 1000 / (options.video.frameRate || 30);
         this.duration = 0;
     }
 
@@ -23,14 +24,11 @@ export class WebMMuxer {
             timestamp: chunk.timestamp / 1000 // us -> ms
         });
         if (this.chunks.length > 0) {
-            this.duration = this.chunks[this.chunks.length - 1].timestamp;
+            this.duration = this.chunks[this.chunks.length - 1].timestamp + this.frameDuration;
         }
     }
 
     finalize() {
-        // 简单的 WebM 构建器：Header + Segment (Info + Tracks + 1 Cluster per Keyframe or just 1 Big Cluster)
-        // 为了简化，我们使用一个大 Cluster (Unity 能读)
-        
         const EBML = [
             { id: 0x1a45dfa3, data: [ // EBML Header
                 { id: 0x4286, data: 1 }, // EBMLVersion
@@ -67,44 +65,24 @@ export class WebMMuxer {
             ]}
         ];
 
-        // 构建 Cluster
-        // 简单策略：所有帧放入一个 Cluster，或者按关键帧分。为了简单，放一个 Cluster (注意文件不要太大，否则 Seeking 慢)
-        // 更好的策略：每个关键帧一个 Cluster
-        
         const Clusters = [];
-        let currentCluster = null;
-        
-        this.chunks.forEach(chunk => {
-            // 如果是关键帧，或者是第一个帧，或者距离上一个 Cluster 太久(>30秒)，开新 Cluster
-            // 这里简单点：只要是 Keyframe 就开新 Cluster，或者当前没有 Cluster
-            if (chunk.isKey || !currentCluster) {
-                if (currentCluster) Clusters.push(currentCluster);
-                currentCluster = { 
-                    id: 0x1f43b675, 
-                    data: [ { id: 0xe7, data: Math.round(chunk.timestamp) } ] // Timecode
-                };
+        let currentCluster;
+        let baseTime;
+        for (const chunk of this.chunks) {
+            const time = Math.round(chunk.timestamp);
+            // SimpleBlock 的相对时间是有符号 16 位整数。
+            if (!currentCluster || chunk.isKey || time - baseTime > 32767 || time - baseTime < -32768) {
+                baseTime = time;
+                currentCluster = { id: 0x1f43b675, data: [{ id: 0xe7, data: baseTime }] };
+                Clusters.push(currentCluster);
             }
-            
-            // SimpleBlock
-            // Format: VINT(TrackNum) + Int16(RelTime) + Flags + Data
-            const relTime = Math.round(chunk.timestamp) - currentCluster.data[0].data;
-            // 如果 relTime 超过 Int16 范围 (-32768~32767)，也需要强制开新 Cluster (未处理极长关键帧间隔)
-            // 简单处理：如果 relTime 溢出，新建 Cluster (未实现，假设视频较短)
-            
-            const flags = chunk.isKey ? 0x80 : 0x00; // Keyframe flag
-            
-            // VINT(1) = 0x81
-            currentCluster.data.push({
-                id: 0xa3, // SimpleBlock
-                data: [
-                    0x81, // Track Number 1 (VINT)
-                    (relTime >> 8) & 0xff, relTime & 0xff, // Timecode (Int16)
-                    flags,
-                    chunk.data // Frame Data
-                ]
-            });
-        });
-        if (currentCluster) Clusters.push(currentCluster);
+            const relative = time - baseTime;
+            // 帧头和负载是连续字节。数组只用于嵌套 EBML 元素。
+            const block = new Uint8Array(4 + chunk.data.byteLength);
+            block.set([0x81, relative >> 8, relative, chunk.isKey ? 0x80 : 0]);
+            block.set(chunk.data, 4);
+            currentCluster.data.push({ id: 0xa3, data: block });
+        }
 
         // 序列化 EBML
         const buffer = this.serialize([ ...EBML, { id: 0x18538067, data: [ ...Segment, ...Clusters ] } ]); // Segment ID
@@ -155,23 +133,7 @@ export class WebMMuxer {
                 }
             }
             
-            // Size (VINT)
-            let size = data.byteLength;
-            let sizePrefix = 0x80;
-            let sizeLen = 1;
-            while (size >= sizePrefix) { // VINT logic
-                sizePrefix = sizePrefix >> 1; // 0x40, 0x20...
-                sizeLen++; 
-            }
-            // Max size len 8
-            // 简单实现：
-            // VINT 编码:
-            // 0xxxxxxx (0-127) width 1
-            // 10xxxxxx xxxxxxxx (0-16383) width 2
-            // ...
-            // 其实 EBML size 也可以定长。我们写个简单的 VINT 生成器
-            
-            parts.push(this.encodeVINT(size));
+            parts.push(this.encodeVINT(data.byteLength));
             parts.push(data);
         });
         
@@ -187,39 +149,15 @@ export class WebMMuxer {
     }
 
     encodeVINT(value) {
-        // value 是长度
-        // 找到需要的字节数
+        // n 字节有 7n 个有效位。全 1 表示未知长度，不能用作数据长度。
         let length = 1;
-        let limit = 127;
-        while (value > limit && length < 8) {
-            length++;
-            limit = (limit << 7) | 0xff; // 不太对，VINT 每一位减去 marker
-            // VINT ranges:
-            // 1 byte: 0xxx xxxx -> 0..127 (marker 0x80)
-            // 2 bytes: 01xx xxxx xxxxxxxx -> 0..16383 (marker 0x40)
-            // ...
+        while (value >= 2 ** (length * 7) - 1) length++;
+        const bytes = new Uint8Array(length);
+        for (let i = length - 1; i >= 0; i--) {
+            bytes[i] = value & 0xff;
+            value = Math.floor(value / 256);
         }
-        // 正确的阈值：
-        // 1: 2^7 - 2 = 126 (reserved unknown size) -> 127 ok
-        // 2: 2^14 - 2 
-        
-        const markers = [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01];
-        let bytes = [];
-        
-        // 暴力匹配长度
-        if (value < (1<<7)-1) length = 1;
-        else if (value < (1<<14)-1) length = 2;
-        else if (value < (1<<21)-1) length = 3;
-        else if (value < (1<<28)-1) length = 4;
-        else length = 5; // 够用了
-        
-        let v = value;
-        for (let i = 0; i < length; i++) {
-            bytes.unshift(v & 0xff);
-            v = v >>> 8;
-        }
-        bytes[0] |= markers[length-1];
-        
-        return new Uint8Array(bytes);
+        bytes[0] |= 0x80 >> (length - 1);
+        return bytes;
     }
 }

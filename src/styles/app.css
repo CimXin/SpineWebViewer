@@ -1626,6 +1626,18 @@ body:has(#ui[style*="display:block"]) .stats-hud.on {
 #ui #mix-duration {
     width: 72px;
 }
+#ui .control-row > select {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+}
+#ui .control-row > label:has(+ select) {
+    flex: 0 0 auto;
+}
+#extra-tracks-container .control-row > div:first-child,
+#extra-tracks-container select {
+    min-width: 0;
+}
 #ui .queue-name {
     font-size: 12px;
     color: #e6e6e4;

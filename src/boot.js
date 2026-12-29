@@ -3,7 +3,7 @@
 // ==========================================
 
 function bootUi() {
-    const mode = localStorage.getItem('spine_view_mode') || 'list';
+    const mode = window.viewerStorage.getItem('spine_view_mode') || 'list';
     const list = document.getElementById('custom-file-list');
     const btn = document.getElementById('btn-view-mode');
     if (list && btn) {
@@ -31,16 +31,14 @@ if (document.readyState === 'loading') {
 window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-    if (!window.animControl || !window.skeleton) return;
+    if (!window.animControl || !window.skeleton || window.viewerConfig.isExporting) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
 
     if (e.code === 'Space') {
         e.preventDefault();
-        window.animControl.togglePlay();
+        if (!e.repeat) window.animControl.togglePlay();
         return;
     }
-
-    // Leave Ctrl/Cmd/Alt chords (select-all, history) alone. Shift still steps.
-    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
 
     let direction = 0;
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') direction = -1;
@@ -55,7 +53,7 @@ window.addEventListener('keydown', (e) => {
 const searchInput = document.getElementById('spine-file-search');
 if(searchInput) {
     searchInput.addEventListener('keydown', (e) => {
-        if(e.key === 'Enter') {
+        if(e.key === 'Enter' && !e.isComposing) {
             const visibleItem = document.querySelector('.file-item:not([style*="display: none"])');
             if(visibleItem) {
                 visibleItem.click(); 

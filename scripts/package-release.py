@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """把 dist/ 打成带顶层目录的发布压缩包。"""
-import os
+import json
 import stat
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-VERSION = "1.0.15"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 NAME = f"SpineWebViewer-v{VERSION}"
 OUT_DIR = ROOT / "release"
 OUT = OUT_DIR / f"{NAME}.zip"
@@ -37,8 +37,11 @@ def main():
             info.create_system = 3
             mode = 0o755 if path.name in EXECUTABLE else 0o644
             info.external_attr = (stat.S_IFREG | mode) << 16
-            with path.open("rb") as fh:
-                zf.writestr(info, fh.read())
+            data = path.read_bytes()
+            # Windows 检出可能转换为 CRLF，Unix 脚本的 shebang 和命令都需要 LF。
+            if path.name in EXECUTABLE:
+                data = data.replace(b"\r\n", b"\n")
+            zf.writestr(info, data)
     print(OUT)
     print(f"{OUT.stat().st_size} bytes")
 

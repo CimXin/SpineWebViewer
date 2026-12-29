@@ -42,7 +42,11 @@
 
             function enqueue(files, entries) {
                 if (!queue) return;
-                queue = queue.then(() => window.handleFiles(files, entries)).catch(err => {
+                const generation = window.fileListGeneration || 0;
+                queue = queue.then(() => {
+                    if (generation === window.fileListGeneration) return window.handleFiles(files, entries);
+                }).catch(err => {
+                    if (generation !== window.fileListGeneration) return;
                     console.error(err);
                     window.log(null, "file.openFail", { msg: err.message || String(err) });
                 });
@@ -153,7 +157,7 @@
                 <button onclick="document.getElementById('effect-upload').click()" class="btn-folder" style="margin:0 0 5px 0; padding:10px; font-size:14px; width:100%;" data-i18n="fx.importSeq">
                     📂 导入序列帧文件夹
                 </button>
-                <input type="file" id="effect-upload" webkitdirectory style="display:none" onchange="window.effectSystem.loadEffectFromFiles(this.files)">
+                <input type="file" id="effect-upload" webkitdirectory style="display:none" onchange="window.effectSystem.loadEffectFromFiles(Array.from(this.files)); this.value=''">
                 
                 <button onclick="document.getElementById('sprite-sheet-upload').click()" class="btn-folder" style="margin:0 0 15px 0; padding:10px; font-size:14px; width:100%; background:#4466aa;" data-i18n="fx.importSheet">
                     🖼️ 导入精灵图 (Sprite Sheet)
@@ -734,7 +738,7 @@
             
             <div style="display:flex; gap:15px; margin-bottom:15px;">
                 <div style="width:120px; height:120px; background:#000; display:flex; align-items:center; justify-content:center; border:1px solid #444;">
-                    <img id="sheet-preview" src="" style="max-width:100%; max-height:100%;">
+                    <canvas id="sheet-preview" width="120" height="120"></canvas>
                 </div>
                 <div style="flex:1; display:flex; flex-direction:column; gap:10px;">
                     <div>
@@ -753,7 +757,7 @@
             </div>
             
             <div style="display:flex; justify-content:flex-end; gap:10px;">
-                <button onclick="document.getElementById('sheet-modal').style.display='none'" style="padding:8px 15px; background:#444; color:#fff; border:none; border-radius:4px; cursor:pointer;" data-i18n="sheet.cancel">取消</button>
+                <button onclick="window.effectSystem.closeSheet()" style="padding:8px 15px; background:#444; color:#fff; border:none; border-radius:4px; cursor:pointer;" data-i18n="sheet.cancel">取消</button>
                 <button onclick="window.effectSystem.confirmSlice()" style="padding:8px 15px; background:#2a9; color:#fff; border:none; border-radius:4px; cursor:pointer;" data-i18n="sheet.confirm">确认导入</button>
             </div>
         </div>

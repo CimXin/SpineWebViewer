@@ -15,115 +15,69 @@ window.eventSystem = {
         if(title) title.style.color = color;
     },
     
-    init: function() {
-        // 启动轮询检查 AnimationState 变化
-        setInterval(() => {
-            if (window.animationState && window.animationState !== this.lastState) {
-                this.attach(window.animationState);
-                this.lastState = window.animationState;
-            }
-        }, 500);
+    detach() {
+        this.lastState?.removeListener?.(this.listener);
+        this.listener = null;
+        this.lastState = null;
+        document.getElementById('event-log')?.replaceChildren();
+        document.querySelectorAll('.event-toast').forEach(el => el.remove());
     },
-    
-    attach: function(state) {
-        console.log("Event System: Attaching listener to new state...");
-        const box = document.getElementById('event-log');
-        if(box) box.innerHTML = '<div class="event-log-empty" data-i18n="event.waiting">' + window.t("event.waiting") + '</div>';
 
-        if (state.addListener) {
-            state.addListener({
-                event: (trackEntry, event) => {
-                    const data = event.data || event; 
-                    const name = data.name;
-                    const i = event.intValue !== undefined ? event.intValue : (data.intValue || 0);
-                    const f = event.floatValue !== undefined ? event.floatValue : (data.floatValue || 0);
-                    const s = event.stringValue !== undefined ? event.stringValue : (data.stringValue || null);
-                    
-                    this.log(name, i, f, s);
-                }
-            });
-        }
-    },
-    
-    log: function(name, i, f, s) {
+    attach(state) {
+        if (state === this.lastState) return;
+        this.detach();
         const box = document.getElementById('event-log');
-        if(!box) return;
-        
-        // 清除"等待..."提示
-        const placeholder = box.querySelector('div[style*="font-style:italic"]');
-        if(placeholder) box.removeChild(placeholder);
-        
-        // 限制为只显示最新的一条 (Single Line Mode)
-        box.innerHTML = ''; 
-        
+        if (box) {
+            const empty = document.createElement('div');
+            empty.className = 'event-log-empty';
+            empty.dataset.i18n = 'event.waiting';
+            empty.textContent = window.t('event.waiting');
+            box.appendChild(empty);
+        }
+        this.lastState = state;
+        this.listener = {
+            event: (_, event) => {
+                const data = event.data || event;
+                this.log(data.name, event.intValue ?? data.intValue ?? 0,
+                    event.floatValue ?? data.floatValue ?? 0, event.stringValue ?? data.stringValue);
+            }
+        };
+        state.addListener(this.listener);
+    },
+
+    log(name, i, f, s) {
         const line = document.createElement('div');
-        line.style.borderBottom = "1px solid #333";
-        line.style.padding = "4px 0";
-        line.style.animation = "flash 0.5s"; 
-        
-        let extra = "";
-        if(i !== 0) extra += ` <span style="color:#88aaff">Int:${i}</span>`;
-        if(f !== 0) extra += ` <span style="color:#88aaff">Float:${f.toFixed(2)}</span>`;
-        if(s) extra += ` <span style="color:#aa88ff">Str:"${s}"</span>`;
-        
-        line.innerHTML = `<span style="color:${this.currentColor}; font-weight:bold;">⚡ ${name}</span> ${extra}`;
-        box.appendChild(line);
-        
-        // 2. 视觉反馈：在 Canvas 上弹字 (如果开启)
-        if (this.showToasts) {
-            this.showToast(name);
+        line.style.cssText = 'border-bottom:1px solid #333; padding:4px 0; animation:flash 0.5s';
+        // 事件名和参数来自导入的骨架，按原文显示。
+        function field(text, color) {
+            const span = document.createElement('span');
+            span.textContent = text;
+            span.style.color = color;
+            line.appendChild(span);
+            return span;
         }
+        field('⚡ ' + name, this.currentColor).style.fontWeight = 'bold';
+        if (i) field(' Int:' + i, '#88aaff');
+        if (f) field(' Float:' + Number(f).toFixed(2), '#88aaff');
+        if (s) field(' Str:"' + s + '"', '#aa88ff');
+        document.getElementById('event-log')?.replaceChildren(line);
 
-        // 3. 触发绑定的特效 (Effect System Link)
-        if (window.effectSystem && window.effectSystem.bindings) {
-            let effectList = window.effectSystem.bindings[name];
-            
-            // 兼容处理：旧数据可能是字符串或纯 ID 数组
-            if (typeof effectList === 'string') effectList = [{id: effectList, zIndex: 1}];
-            
-            if (Array.isArray(effectList) && window.skeleton) {
-                effectList.forEach(item => {
-                    // 兼容纯字符串项
-                    let eid = item;
-                    let zIndex = 1;
-                    
-                    if(typeof item === 'object' && item.id) {
-                        eid = item.id;
-                        zIndex = (item.zIndex !== undefined) ? item.zIndex : 1;
-                    }
-                    
-                    if(eid) {
-                        // 修正：传递 maxLoop 参数
-                        // boundEffects 中现在存储了 maxLoop
-                        // 找到对应的 item
-                        const item = effectList.find(e => e.id === eid);
-                        const loopCount = item ? (item.maxLoop !== undefined ? item.maxLoop : 1) : 1;
-                        
-                        // 【关键逻辑】防止堆叠 (Anti-Stacking)
-                        // 如果同一个事件再次触发，先停止该事件之前产生的所有同名特效
-                        window.effectSystem.activeEffects = window.effectSystem.activeEffects.filter(inst => {
-                            // 如果是同一个特效ID，且是由同一个事件(name)触发的，就移除它
-                            if(inst.effectId === eid && inst.sourceEvent === name) {
-                                return false; 
-                            }
-                            return true;
-                        });
-                        
-                        // 播放新实例，并标记来源
-                        window.effectSystem.play(eid, window.skeleton.x, window.skeleton.y, zIndex, { 
-                            maxLoop: loopCount,
-                            sourceEvent: name // 标记来源事件
-                        });
-                    }
-                });
-            }
+        if (this.showToasts) this.showToast(name);
+        const effects = window.effectSystem;
+        const bound = effects?.bindings[name];
+        if (!window.skeleton || !bound?.length) return;
+        // 同一事件重播时替换上次触发的特效，保留其它事件和预览实例。
+        effects.activeEffects = effects.activeEffects.filter(inst => inst.sourceEvent !== name);
+        for (const item of typeof bound === 'string' ? [bound] : bound) {
+            const { id, zIndex = 1, maxLoop = 1 } = typeof item === 'string' ? { id: item } : item;
+            effects.play(id, window.skeleton.x, window.skeleton.y, zIndex, { maxLoop, sourceEvent: name });
         }
     },
-    
     showToast: function(text) {
         const container = document.getElementById('canvas-wrapper');
         const toast = document.createElement('div');
-        toast.innerText = text;
+        toast.className = 'event-toast';
+        toast.textContent = text;
         toast.style.position = 'absolute';
         
         // === 坐标计算：世界坐标转屏幕坐标 ===
@@ -186,6 +140,3 @@ window.eventSystem = {
         }, 1000);
     }
 };
-
-// Start
-window.eventSystem.init();

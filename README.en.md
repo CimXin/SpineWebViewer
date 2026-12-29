@@ -5,7 +5,7 @@
 - English: this file (README.en.md)
 - 中文：[README.md](./README.md)
 
-A static web viewer for previewing Spine animations locally. The interface is a black-and-white TypeSafe-style layout. Playback is adapted from Spine Player 3.0: open a folder, a skeleton list (search / favorites), play and scrub the timeline, step forward / back one frame, pan and zoom the camera, mix skins, extra tracks, bone debug draw, events, frame-sequence effect bindings, a reference background, color controls, and PNG sequence / GIF / WebM export. A switch at the bottom-left of the page toggles Chinese and English. Chinese is the default.
+A static web viewer for previewing Spine animations locally. The interface is a black-and-white TypeSafe-style layout. Playback is adapted from Spine Player 3.0: open a folder, a skeleton list (search / favorites), play and scrub the timeline, step forward / back one frame, pan and zoom the camera, mix skins, extra tracks, bone debug draw, events, frame-sequence effect bindings, a reference background, color controls, and PNG sequence / GIF export. A switch at the bottom-left of the page toggles Chinese and English. Chinese is the default.
 
 The runtimes are not the old `spine-webgl-*.js` files dropped in from a previous archive. Each version is fetched from Esoteric Software’s official releases. The version adapters (`public/runtime/logic/`) still use the reference player’s load and render code for each WebGL API.
 
@@ -29,7 +29,7 @@ The page as it looks locally, with the English UI. The skeleton on the stage is 
 
 <https://cimxin.github.io/SpineWebViewer/>
 
-After a push to `main`, GitHub Actions (`.github/workflows/pages.yml`) runs `npm ci` and `npm run build`, then deploys `dist/` to GitHub Pages. That build sets the Vite `base` to `/SpineWebViewer/`, so scripts, styles, and the Spine runtimes load from that subpath. A local `npm run build` and the release zip do not set `PAGES_BASE`. They keep the relative base `./`, so the unpacked folder can be opened with the start script from any directory.
+After a push to `main`, GitHub Actions (`.github/workflows/pages.yml`) runs `npm ci`, `npm test` and `npm run build`, then deploys `dist/` to GitHub Pages. That build sets the Vite `base` to `/SpineWebViewer/`, so scripts, styles, and the Spine runtimes load from that subpath. A local `npm run build` and the release zip do not set `PAGES_BASE`. They keep the relative base `./`, so the unpacked folder can be opened with the start script from any directory.
 
 If the deployment succeeds but the site does not open, go to **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
 
@@ -37,10 +37,10 @@ If the deployment succeeds but the site does not open, go to **Settings → Page
 
 Release archive: <https://github.com/CimXin/SpineWebViewer/releases/download/v1.0.15/SpineWebViewer-v1.0.15.zip>
 
-The current GitHub Release archive is v1.0.15. It matches the viewer described here: the TypeSafe UI, Chinese/English switch, frame step, origin-axes icon, debug overlays, performance stats, and the animation timeline.
+The link above points to v1.0.15. To include later changes from this checkout, build a local archive with the commands below.
 
 1. Download `SpineWebViewer-v1.0.15.zip` and unpack it.
-2. Do not open `index.html` by double-clicking it. Chrome and similar browsers block module scripts on `file://`, and the export flow can pick a save folder only on localhost.
+2. Use the start script to open the viewer on localhost. Browser restrictions on `file://` can block module loading and folder selection.
 3. Open the page with the start script in the unpacked folder (it serves the page locally and opens a browser):
    - Windows: double-click `Start-Windows.bat`. It uses Python when Python is installed, otherwise the built-in PowerShell. Node is not required.
    - macOS: double-click `Start-Mac.command` (if the system blocks it, right-click the file and choose Open).
@@ -73,7 +73,9 @@ npm run dev
 
 Open the address printed in the terminal (by default `http://localhost:5173`).
 
-Production build:
+Run `npm test` to check imports, runtime switching, playback, attachments, debug tools and exports. The [review report](./docs/project-review.md) records the separate browser checks.
+
+Build for production with the following command.
 
 ```bash
 npm run build
@@ -97,8 +99,8 @@ The only dependency in `package.json` is Vite, used for development. There is no
 3. Each set needs at least:
    - Skeleton data: `.json` / `.json.txt`, or `.skel` / `.skel.bytes`
    - Atlas: `.atlas` or `.atlas.txt`
-   - Textures: `.png` / `.jpg` / `.webp`
-4. Adding more files does not clear skeletons already in the list. An entry with the same path, file name, size, and modification time is skipped. **Clear list** on the left removes everything.
+   - Textures can use `.png`, `.jpg`, `.jpeg` or `.webp`.
+4. The viewer skips duplicates by path, size and modification time across the skeleton, atlas and textures. Updating a texture alone lets you import a second version. For atlas pages such as `a/page.png` and `b/page.png`, open the whole folder to preserve relative paths. **Clear list** releases the current stage and resets search and filters. Saved favorites remain available.
 5. The list can be searched, and the star marks a favorite. Click an item to preview it.
 6. The version is read from the JSON `skeleton.spine` field or from the binary header. The control at the bottom-right can also force 3.6, 3.7, 3.8, 4.0, 4.1, or 4.2.
 
@@ -106,7 +108,7 @@ Playback: the bottom buttons or the space bar pause and resume. Drag the timelin
 
 Language: **中文 | EN** is at the bottom-left of the page. The first visit is Chinese. The choice is stored in `localStorage` under `spine-viewer-lang` and kept across reloads. The browser tab title is 「Spine查看器」 in Chinese and “Spine Viewer” in English.
 
-Exporting a PNG sequence or a GIF asks the browser for a save folder (File System Access API). Keep this tab in the foreground while the export runs.
+PNG sequences and GIFs use 30 fps independently of the preview setting. Choose an output folder and keep the tab in the foreground. Batch export gives each animation its own bounds. It replaces unsupported filename characters and adds suffixes such as `_2` for duplicates within the same batch. Use a fresh folder to keep files from earlier runs.
 
 ## Attach a Spine skeleton to a bone
 
@@ -116,7 +118,7 @@ Exporting a PNG sequence or a GIF asks the browser for a save folder (File Syste
 3. Click an attachment name in the tree to edit it. Hide or show each attachment separately, or click **×** to remove it.
 4. Before switching skeletons, reloading or clearing the list, click the download icon beside the search field to save a `.attachments.json` file. It stores settings and references only. To restore, load the original files, select the main skeleton and click the upload icon. A successful import replaces the current attachments.
 
-Use the same Spine major and minor version for both skeletons, such as 3.8.x. Versions 3.6 and 3.7 require JSON. Attachments are preview-only. PNG, GIF and WebM exports include only the main skeleton.
+Use the same Spine major and minor version for both skeletons, such as 3.8.x. Versions 3.6 and 3.7 require JSON. Attachments are preview-only. PNG and GIF exports include only the main skeleton.
 
 ## Preview from a URL
 
@@ -215,7 +217,7 @@ Put `hero.skel`, `hero.atlas`, and `hero.png` in the directory you start it from
 | 4.1 | same | `4.1.55` |
 | 4.2 | same | `4.2.119` |
 
-Those files live in `public/vendor/spine/<version>/` next to a `LICENSE`. The manifest is `public/vendor/spine/versions.json`. On load, the official `spine-webgl.js` for that version is injected first (global `spine`), then `public/runtime/logic/logic_<version>.js`.
+The files live alongside their licenses in `public/vendor/spine/<version>/`. See `public/vendor/spine/versions.json` for the manifest. The viewer loads the runtime and its adapter in parallel, caches each runtime separately, and activates the version for the latest selection.
 
 The official web runtimes for 3.6 and 3.7 do not include a full binary parser. Export JSON for those versions. From 3.8 upward, both JSON and binary work.
 
@@ -245,7 +247,7 @@ src/loader/spine-loader.js version detection and official runtime loading
 src/loader/remote-spine.js  load an http(s) URL from the query string
 src/viewer/                playback, camera, background, bone debug, extra tracks
 src/effects/               events and frame-sequence effects
-src/export/                PNG / GIF / WebM export
+src/export/                PNG and GIF export, internal WebM code
 src/config/                saved local settings
 src/boot.js                UI setup at startup
 public/vendor/spine/       official spine-webgl runtimes

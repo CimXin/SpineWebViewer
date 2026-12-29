@@ -1,3 +1,5 @@
+window.fileListGeneration = 0;
+
 window.readFileAsText = async function(file) {
     if(file.url) return await (await fetch(file.url)).text();
     return new Promise((r,j) => { const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=j; fr.readAsText(file); });
@@ -5,10 +7,6 @@ window.readFileAsText = async function(file) {
 window.readFileAsArrayBuffer = async function(file) {
     if(file.url) return await (await fetch(file.url)).arrayBuffer();
     return new Promise((r,j) => { const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=j; fr.readAsArrayBuffer(file); });
-};
-window.readFileAsDataURL = async function(file) {
-    if(file.url) return file.url;
-    return new Promise((r,j) => { const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=j; fr.readAsDataURL(file); });
 };
 
 const isNative = window.chrome && window.chrome.webview;
@@ -83,41 +81,42 @@ function pickBest(dataBase, files) {
 
 function groupSpineFiles(fileList, atlasTexts) {
     const byFolder = new Map();
+    const imagePaths = new Map();
     for (const file of fileList) {
         if (!file || !file.name || file.name.startsWith('.')) continue;
-        if (!classifySpineFile(file.name)) continue;
+        const kind = classifySpineFile(file.name);
+        if (!kind) continue;
         const folder = folderOf(file);
-        if (!byFolder.has(folder)) byFolder.set(folder, []);
-        byFolder.get(folder).push(file);
+        if (!byFolder.has(folder)) byFolder.set(folder, { data: [], atlas: [], image: [] });
+        byFolder.get(folder)[kind].push(file);
+        if (kind === 'image' && window.atlasImagePath) {
+            imagePaths.set(window.atlasImagePath(folder, file.name), file);
+        }
     }
 
     const groups = [];
-    for (const [folder, files] of byFolder) {
-        const dataFiles = files.filter(f => classifySpineFile(f.name) === 'data');
-        const atlases = files.filter(f => classifySpineFile(f.name) === 'atlas');
-        const images = files.filter(f => classifySpineFile(f.name) === 'image');
+    for (const [folder, { data: dataFiles, atlas: atlases, image: images }] of byFolder) {
+        if (!dataFiles.length || !atlases.length) continue;
+        const exactAtlases = new Map(atlases.map(f => [spineBaseName(f.name).toLowerCase(), f]));
         const allowLoose = dataFiles.length === 1;
         for (const data of dataFiles) {
             const base = spineBaseName(data.name);
-            let atlas = pickBest(base, atlases);
+            let atlas = exactAtlases.get(base.toLowerCase()) || pickBest(base, atlases);
             if (!atlas && allowLoose && atlases.length === 1) atlas = atlases[0];
-            const pageLeaves = new Set();
-            if (atlas && atlasTexts && window.atlasPageNames) {
-                const text = atlasTexts.get(atlas);
-                if (text) {
-                    const names = window.atlasPageNames(text);
-                    for (let i = 0; i < names.length; i++) {
-                        const leaf = String(names[i]).replace(/\\/g, "/").split("/").pop().toLowerCase();
-                        if (leaf) pageLeaves.add(leaf);
-                    }
-                }
+            if (!atlas) continue;
+            const text = atlasTexts?.get(atlas);
+            const pages = text && window.atlasPageNames ? window.atlasPageNames(text) : [];
+            const matched = new Set();
+            for (const page of pages) {
+                const path = page.split('?')[0];
+                const image = imagePaths.get(window.atlasImagePath(folder, path))
+                    || imagePaths.get(window.atlasImagePath(folder, window.fileLeaf(path)));
+                if (image) matched.add(image);
             }
-            const matchedImages = images.filter(img => {
-                if (pageLeaves.has(img.name.toLowerCase())) return true;
-                return nameScore(base, spineBaseName(img.name)) > 0;
-            });
-            const related = matchedImages.length ? matchedImages.slice() : (allowLoose ? images.slice() : []);
-            if (!atlas || !related.length) continue;
+            // 无法从图集得到文件时才按名称回退，避免每个骨架都遍历整目录的图片。
+            let related = matched.size ? [...matched] : images.filter(img => nameScore(base, spineBaseName(img.name)) > 0);
+            if (!related.length && allowLoose) related = images;
+            if (!related.length) continue;
             const primary = pickBest(base, related) || related[0];
             const extras = related.filter(f => f !== primary);
             const identityName = folder ? `${folder}/${base}` : base;
@@ -136,36 +135,35 @@ function groupSpineFiles(fileList, atlasTexts) {
 window.groupSpineFiles = groupSpineFiles;
 
 function groupFingerprint(group) {
-    const data = group.files.find(f => classifySpineFile(f.name) === 'data');
-    const key = (group.identityName || group.displayName || '').toLowerCase();
-    return [
-        key,
-        data ? data.size : 0,
-        data ? data.lastModified || 0 : 0
-    ].join('|');
+    // 单独更新图集或贴图也应能重新导入，文件选择顺序不影响去重。
+    return JSON.stringify(group.files.map(f =>
+        [(f.webkitRelativePath || f.name).toLowerCase(), f.size, f.lastModified || 0]
+    ).sort());
 }
 
 function renderSpineFileList(activeIndex) {
     const groups = window.spineFileGroups || [];
     const listContainer = document.getElementById('custom-file-list');
-    listContainer.querySelectorAll('img.file-thumb').forEach(img => {
-        if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
-    });
-    listContainer.innerHTML = '';
-
-    const favList = JSON.parse(localStorage.getItem('spine_favs') || '[]');
+    // 文件只会追加或整表清空。已有行和缩略图在追加时继续复用。
+    if (!groups.length) {
+        window.__thumbObserver?.disconnect();
+        listContainer.querySelectorAll('img.file-thumb').forEach(img => {
+            if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+        });
+        listContainer.replaceChildren();
+    }
+    const favList = window.readFavorites();
     const fallbackThumb = (window.__ASSET_BASE__ || '/') + 'vendor/icon.png';
 
-    groups.forEach((g, index) => {
+    const rows = document.createDocumentFragment();
+    for (let index = listContainer.children.length; index < groups.length; index++) {
+        const g = groups[index];
         const item = document.createElement('div');
         item.className = 'file-item';
-        if (index === activeIndex) item.classList.add('active');
         item.dataset.index = index;
         item.dataset.searchKey = g.displayName.toLowerCase();
         item.onclick = (e) => {
             if (e.target.closest && e.target.closest('.star-btn, .file-compare')) return;
-            document.querySelectorAll('.file-item').forEach(d => d.classList.remove('active'));
-            item.classList.add('active');
             switchSpineFile(index);
         };
 
@@ -174,7 +172,7 @@ function renderSpineFileList(activeIndex) {
         star.innerHTML = '★';
         star.title = window.t("file.favToggle");
         star.setAttribute("data-i18n-title", "file.favToggle");
-        const isFav = favList.includes(g.displayName);
+        const isFav = favList.has(g.displayName);
         if (isFav) {
             star.classList.add('active');
             item.dataset.fav = 'true';
@@ -223,14 +221,17 @@ function renderSpineFileList(activeIndex) {
         item.appendChild(img);
         item.appendChild(info);
         item.appendChild(compare);
-        listContainer.appendChild(item);
-    });
+        rows.appendChild(item);
+    }
+    listContainer.appendChild(rows);
+    listContainer.querySelector('.file-item.active')?.classList.remove('active');
+    listContainer.children[activeIndex]?.classList.add('active');
 
     window.spineActiveIndex = activeIndex;
     document.getElementById('file-list-container').style.display = groups.length ? 'block' : 'none';
     const search = document.getElementById('spine-file-search');
     if (search && window.filterSpineFiles) filterSpineFiles(search.value);
-    scheduleSpineThumbs();
+    if (groups.length && listContainer.classList.contains('view-grid')) scheduleSpineThumbs();
 }
 
 function attachThumb(img) {
@@ -247,7 +248,7 @@ window.loadVisibleThumbs = function() {
             const current = document.getElementById('custom-file-list');
             if (!current || !current.classList.contains('view-grid')) return;
             entries.forEach(entry => {
-                if (!entry.isIntersecting) return;
+                if (!entry.isIntersecting || !entry.target.isConnected) return;
                 attachThumb(entry.target);
                 window.__thumbObserver.unobserve(entry.target);
             });
@@ -265,9 +266,12 @@ function scheduleSpineThumbs() {
 }
 
 window.clearSpineList = function() {
-    window.spineAttachments?.clear();
-    window.stageCompare?.clear();
+    ++window.fileListGeneration;
+    window.unloadSpine?.();
     window.spineFileGroups = [];
+    const search = document.getElementById('spine-file-search');
+    if (search) search.value = '';
+    window.switchFileTab?.('all');
     renderSpineFileList(-1);
     window.__dropZoneToken = (window.__dropZoneToken || 0) + 1;
     const panel = document.getElementById('file-panel');
@@ -312,18 +316,22 @@ async function walkEntry(entry, prefix) {
 }
 
 window.handleFiles = async function(files, entries = [], { keepCurrent = false } = {}) {
+    const generation = window.fileListGeneration;
     const list = entries.length
         ? (await Promise.all(entries.map(entry => walkEntry(entry, '')))).flat()
         : Array.from(files || []);
-    if (!list.length) return;
+    if (!list.length || generation !== window.fileListGeneration) return;
 
     const atlasTexts = new Map();
-    for (const file of list) {
-        if (!file || !file.name || file.name.startsWith(".")) continue;
-        if (classifySpineFile(file.name) !== "atlas") continue;
-        try {
-            atlasTexts.set(file, await window.readFileAsText(file));
-        } catch (e) { /* 读不到 atlas 文本时退回按文件名配对 */ }
+    const atlases = list.filter(file => file?.name && !file.name.startsWith(".") && classifySpineFile(file.name) === "atlas");
+    // 限制并行读取数，大目录也不会同时启动数千个 FileReader。
+    for (let i = 0; i < atlases.length; i += 8) {
+        await Promise.all(atlases.slice(i, i + 8).map(async file => {
+            try {
+                atlasTexts.set(file, await window.readFileAsText(file));
+            } catch { /* 读不到 atlas 文本时退回按文件名配对 */ }
+        }));
+        if (generation !== window.fileListGeneration) return;
     }
 
     const found = groupSpineFiles(list, atlasTexts);
@@ -334,6 +342,7 @@ window.handleFiles = async function(files, entries = [], { keepCurrent = false }
 
     if (!window.spineFileGroups) window.spineFileGroups = [];
     const known = new Set(window.spineFileGroups.map(groupFingerprint));
+    const names = new Set(window.spineFileGroups.map(g => g.displayName));
     const added = [];
     let skipped = 0;
     found.sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -346,11 +355,11 @@ window.handleFiles = async function(files, entries = [], { keepCurrent = false }
         known.add(id);
         let displayName = group.displayName;
         let n = 2;
-        const names = new Set(window.spineFileGroups.map(g => g.displayName));
         while (names.has(displayName)) {
             displayName = `${group.displayName} (${n++})`;
         }
         group.displayName = displayName;
+        names.add(displayName);
         window.spineFileGroups.push(group);
         added.push(group);
     }

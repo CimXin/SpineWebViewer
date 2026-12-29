@@ -1,260 +1,255 @@
-window.loadSpineGroup = async function(files, forceVersion = null) {
-    if (window.resetMissingAtlasRegions) window.resetMissingAtlasRegions();
-    window.currentSpineFiles = files;
-    const ts = Date.now();
-    window.viewerConfig.currentLoadId = ts;
+import { binaryVersion } from "./attachment-assets.js";
 
-    if (window.rendererRequestId) {
-        cancelAnimationFrame(window.rendererRequestId);
-        window.rendererRequestId = 0;
-    }
-    if (window.viewerConfig && window.viewerConfig.animRequestId) {
-        cancelAnimationFrame(window.viewerConfig.animRequestId);
-        window.viewerConfig.animRequestId = 0;
-    }
+const runtimeEntries = {
+    "3.6": "startSpine36", "3.7": "startSpine37", "3.8": "startSpine38",
+    "4.0": "startSpine40", "4.1": "startSpine41", "4.2": "startSpine42",
+};
+const pendingRuntimes = new Map();
+const pendingAdapters = new Map();
+let stageGl = null;
+let stageTextures = [];
 
+// 保存已创建的上下文。清理时直接调用 getContext 会给空画布额外创建上下文。
+function releaseStage() {
+    const config = window.viewerConfig;
+    if (config.animRequestId) cancelAnimationFrame(config.animRequestId);
+    config.animRequestId = 0;
+    config.isExporting = false;
+    config.exportScene = null;
+    window.eventSystem?.detach?.();
+    window.effectSystem?.stopAll?.();
     window.spineAttachments?.clear();
     window.stageCompare?.clear();
-    const wrapper = document.getElementById('canvas-wrapper');
-    const oldCanvas = document.getElementById('canvas');
-    if (oldCanvas) {
-        const gl = oldCanvas.getContext('webgl');
-        if(gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
-        wrapper.removeChild(oldCanvas);
-    }
+    for (const texture of stageTextures) texture.dispose();
+    stageTextures = [];
+    stageGl?.getExtension("WEBGL_lose_context")?.loseContext();
+    stageGl = null;
+    document.getElementById("canvas")?.remove();
+    document.getElementById("btn-reset-phy")?.remove();
 
-    const newCanvas = document.createElement('canvas');
-    newCanvas.id = 'canvas';
-    newCanvas.style.position = 'absolute';
-    newCanvas.style.top = '0';
-    newCanvas.style.left = '0';
-    newCanvas.style.width = '100%';
-    newCanvas.style.height = '100%';
-    newCanvas.style.zIndex = '5'; // Spine 在中间层 (BG=1, Front=10)
-    
-    // 插入到 effect-canvas 之前，bg-image-container 之后
-    const effectCanvas = document.getElementById('effect-canvas');
-    wrapper.insertBefore(newCanvas, effectCanvas);
-
-    // 重置状态。运行时对象按版本缓存，这里不要清掉。
-    window.skeleton = null;
-    window.animationState = null;
-    if(window.debugRenderer) window.debugRenderer.drawBones(null, 0,0,1,0);
-    if(window.refreshBoneTree) window.refreshBoneTree();
-    if(window.debugTools) window.debugTools.refresh();
-
-    log(window.t("status.prepare"), "status.prepare");
-    document.getElementById('file-panel').style.display = 'flex';
-    const dropZoneEarly = document.getElementById('drop-zone');
-    if (dropZoneEarly && dropZoneEarly.style.display !== 'none') {
-        dropZoneEarly.style.opacity = 0;
-        window.__dropZoneToken = (window.__dropZoneToken || 0) + 1;
-        const earlyToken = window.__dropZoneToken;
-        setTimeout(() => {
-            if (window.__dropZoneToken !== earlyToken) return;
-            dropZoneEarly.style.display = 'none';
-        }, 200);
-    }
-
-    // 识别文件
-    let map = { skel: null, json: null, atlas: null, png: null };
-    for(let f of files) {
-        let name = f.name.toLowerCase();
-        if(name.endsWith('.atlas') || name.endsWith('.atlas.txt')) map.atlas = f;
-        else if(name.endsWith('.png') || name.endsWith('.jpg')) map.png = f;
-        else if(name.endsWith('.skel') || name.endsWith('.skel.bytes')) map.skel = f;
-        else if(name.endsWith('.json') || name.endsWith('.json.txt')) map.json = f;
-    }
-
-    // 版本检测
-    let version = forceVersion;
-    if (!version) {
-        try {
-            if (map.skel) version = await detectBinaryVersion(map.skel);
-            else if (map.json) version = await detectJsonVersion(map.json);
-            // 移除错误的 fallback: else version = await detectBinaryVersion(files);
-            
-            if(!version) {
-                console.warn("Version detection failed, defaulting to 4.1");
-                version = "4.1"; 
-            }
-        } catch (err) {
-            console.error("Version detection error:", err);
-            version = "4.1";
-        }
-    }
-    
-    log(window.t("status.loadingSpine", { v: version }), "status.loadingSpine", { v: version });
-    
-    // 更新 UI 状态
-    document.getElementById('version-label').style.display = 'block';
-    document.getElementById('version-label').innerText = `Ver: ${version}`;
-    
-    const vSelect = document.getElementById('version-select');
-    let matched = false;
-    for(let opt of vSelect.options) {
-        if(version.startsWith(opt.value) && opt.value !== "") {
-            vSelect.value = opt.value;
-            matched = true;
-            break;
-        }
-    }
-    const autoOpt = vSelect.options[0];
-    if(!matched) {
-        autoOpt.dataset.detected = version;
-        autoOpt.removeAttribute("data-i18n");
-        autoOpt.textContent = window.t("version.detected", { v: version });
-        vSelect.value = "";
-    } else if (autoOpt.dataset.detected) {
-        delete autoOpt.dataset.detected;
-        autoOpt.setAttribute("data-i18n", "version.auto");
-        autoOpt.textContent = window.t("version.auto");
-    }
-    
-    // 隐藏不需要的 UI
-    document.getElementById('ui').style.display = 'none';
-    document.getElementById('controls').style.display = 'none';
-
-    // 重置多轨道UI
-    document.getElementById('extra-tracks-container').innerHTML = '';
+    // 3.x 和 4.0/4.1 使用经典脚本的全局变量，4.2 的输入回调还会闭包持有骨架。
+    window.canvas = window.gl = window.shader = window.batcher = window.mvp = null;
+    window.renderer = window.skeletonRenderer = null;
+    window.camX = window.camY = window.camZoom = undefined;
+    window.cam42 = null;
+    window.skeleton = window.animationState = window.spineInstance = null;
+    window.spine = undefined;
+    window.onmouseup = window.onmousemove = null;
+    window.resetView = window.updateMixSkin = null;
+    document.getElementById("posX").oninput = null;
+    document.getElementById("posY").oninput = null;
+    document.getElementById("anim-select").onchange = null;
+    document.getElementById("anim-select").replaceChildren();
+    document.getElementById("skin-list").replaceChildren();
+    document.getElementById("extra-tracks-container").replaceChildren();
     window.trackCounter = 1;
+    document.getElementById("ui").style.display = "none";
+    document.getElementById("controls").style.display = "none";
 
-    // 统一强制使用混搭 UI
-    document.getElementById('skin-select').style.display = 'none';
-    document.getElementById('skin-list').style.display = 'block';
-
-    // 定义加载完成后的回调
-    window.onSpineLoaded = function() {
-        if(window.effectSystem) window.effectSystem.scanEvents();
-        if(window.refreshBoneTree) window.refreshBoneTree();
-        if(window.debugTools) window.debugTools.refresh();
-    };
-
-    // Official runtime + version adapter. See public/vendor/spine/versions.json.
-    const runtimeKey = version.startsWith("3.6") ? "3.6"
-        : version.startsWith("3.7") ? "3.7"
-        : version.startsWith("3.8") ? "3.8"
-        : version.startsWith("4.0") ? "4.0"
-        : version.startsWith("4.2") ? "4.2"
-        : "4.1";
-    const entry = {
-        "3.6": "startSpine36",
-        "3.7": "startSpine37",
-        "3.8": "startSpine38",
-        "4.0": "startSpine40",
-        "4.1": "startSpine41",
-        "4.2": "startSpine42",
-    }[runtimeKey];
-
-    try {
-        await ensureSpineRuntime(runtimeKey);
-        await ensureSpineLogic(runtimeKey);
-    } catch (err) {
-        alert(window.t("status.script", { msg: err.message || err }));
-        return;
-    }
-    if (window.viewerConfig.currentLoadId !== ts) return;
-    window.spine = window.__spineRuntimes[runtimeKey];
-    const start = window[entry];
-    if (start) start(newCanvas, files);
-    else alert(window.t("status.missingAdapter", { entry: entry }));
+    window.animControl?.releaseHold();
+    window.resetMissingAtlasRegions?.();
+    window.debugRenderer?.drawBones(null, 0, 0, 1, 0);
+    if (window.debugTools) window.debugTools.refresh();
+    else window.refreshBoneTree?.();
 }
 
-const spineRuntimePromises = {};
-const spineLogicPromises = {};
+window.unloadSpine = function() {
+    const config = window.viewerConfig;
+    config.currentLoadId = (config.currentLoadId || 0) + 1;
+    window.currentSpineFiles = null;
+    releaseStage();
+    document.getElementById("version-label").style.display = "none";
+    const select = document.getElementById("version-select");
+    select.value = "";
+    const auto = select.options[0];
+    if (auto.dataset.detected) {
+        delete auto.dataset.detected;
+        auto.setAttribute("data-i18n", "version.auto");
+        auto.textContent = window.t("version.auto");
+    }
+};
+
+function showFilePanel() {
+    document.getElementById("file-panel").style.display = "flex";
+    const dropZone = document.getElementById("drop-zone");
+    if (!dropZone || dropZone.style.display === "none") return;
+    dropZone.style.opacity = 0;
+    const token = window.__dropZoneToken = (window.__dropZoneToken || 0) + 1;
+    setTimeout(() => {
+        if (window.__dropZoneToken === token) dropZone.style.display = "none";
+    }, 200);
+}
+
+function showVersion(version, key) {
+    const label = document.getElementById("version-label");
+    label.style.display = "block";
+    label.innerText = "Ver: " + version;
+    const select = document.getElementById("version-select");
+    if (key) {
+        select.value = key;
+    } else {
+        const auto = select.options[0];
+        auto.dataset.detected = version;
+        auto.removeAttribute("data-i18n");
+        auto.textContent = window.t("version.detected", { v: version });
+    }
+}
+
+function startStage(runtime, start, source, binary, atlasText, pages) {
+    const canvas = document.createElement("canvas");
+    canvas.id = "canvas";
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:5";
+    document.getElementById("canvas-wrapper").insertBefore(canvas, document.getElementById("effect-canvas"));
+    window.syncStageCanvas(canvas);
+    const gl = stageGl = canvas.getContext("webgl", {
+        alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false,
+    });
+    if (!gl) throw new Error(window.t("status.webglOff"));
+    if (gl.isContextLost()) throw new Error(window.t("status.webglLost"));
+
+    window.spine = runtime;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!window.viewerConfig.unpackEnabled);
+    const Texture = runtime.GLTexture || runtime.webgl.GLTexture;
+    const { atlas, textures } = window.buildSpineAtlas(runtime, gl, atlasText, pages, Texture);
+    stageTextures = textures;
+    const Reader = binary ? runtime.SkeletonBinary : runtime.SkeletonJson;
+    const data = new Reader(new runtime.AtlasAttachmentLoader(atlas)).readSkeletonData(source);
+
+    document.getElementById("skin-select").style.display = "none";
+    document.getElementById("skin-list").style.display = "block";
+    const draw = start(canvas, gl, data);
+    document.getElementById("ui").style.display = "block";
+    document.getElementById("controls").style.display = "flex";
+    window.applyViewerColors?.();
+    window.effectSystem?.scanEvents();
+    if (window.debugTools) window.debugTools.refresh();
+    else window.refreshBoneTree?.();
+    window.log(null, data.version ? "status.version" : "status.loaded", { v: data.version });
+    window.viewerConfig.animRequestId = requestAnimationFrame(draw);
+}
+
+function reportFailure(key, vars) {
+    window.log(null, key, vars);
+    alert(window.t(key, vars));
+}
+
+function detectBinaryVersion(bytes) {
+    // 部分旧导出文件的头部布局不同，保留原查看器在前 1 KB 查找版本的兼容逻辑。
+    return binaryVersion(bytes) || new TextDecoder().decode(bytes.subarray(0, 1024)).match(/\d+\.\d+(?:\.\d+)?/)?.[0];
+}
+
+window.loadSpineGroup = async function(files, forceVersion = null) {
+    window.unloadSpine();
+    window.currentSpineFiles = files;
+    const loadId = window.viewerConfig.currentLoadId;
+    showFilePanel();
+    window.log(null, "status.prepare");
+
+    const main = files.find(file => /\.(?:skel(?:\.bytes)?|json(?:\.txt)?)$/i.test(file.name));
+    const atlas = files.find(file => /\.atlas(?:\.txt)?$/i.test(file.name));
+    if (!main || !atlas) return reportFailure("status.missingFiles");
+    const binary = /\.skel(?:\.bytes)?$/i.test(main.name);
+    try {
+        // 同一份数据用于检测版本和解析，避免先读文件头再读整个文件。
+        const [raw, atlasText] = await Promise.all([
+            binary ? window.readFileAsArrayBuffer(main) : window.readFileAsText(main),
+            window.readFileAsText(atlas),
+        ]);
+        if (loadId !== window.viewerConfig.currentLoadId) return;
+        const source = binary ? new Uint8Array(raw) : JSON.parse(raw);
+        const version = String(forceVersion || (binary ? detectBinaryVersion(source) : source.skeleton?.spine) || "4.1");
+        const majorMinor = version.match(/^\d+\.\d+/)?.[0];
+        const key = runtimeEntries[majorMinor] ? majorMinor : null;
+        showVersion(version, key);
+        window.log(null, "status.loadingSpine", { v: version });
+
+        const runtimeKey = key || "4.1";
+        let runtime, start;
+        try {
+            [runtime, start] = await Promise.all([ensureSpineRuntime(runtimeKey), ensureSpineLogic(runtimeKey)]);
+        } catch (err) {
+            if (loadId === window.viewerConfig.currentLoadId) {
+                reportFailure("status.script", { msg: err.message || String(err) });
+            }
+            return;
+        }
+        if (loadId !== window.viewerConfig.currentLoadId) return;
+        if (binary && !runtime.SkeletonBinary) {
+            return reportFailure(runtimeKey === "3.6" ? "status.bin36" : "status.bin37");
+        }
+        const pages = await window.readAtlasPagesOrReport(files, atlasText, loadId);
+        if (!pages || loadId !== window.viewerConfig.currentLoadId) return;
+
+        // 从创建 WebGL 到注册首帧之间没有异步边界，旧任务无法写回新舞台。
+        startStage(runtime, start, source, binary, atlasText, pages);
+    } catch (err) {
+        if (loadId !== window.viewerConfig.currentLoadId) return;
+        // 保留文件和版本选择，允许手动切换版本重试。
+        if (stageGl || document.getElementById("canvas")) releaseStage();
+        if (window.reportAtlasImageError?.(err)) return;
+        reportFailure("status.loadFail", { msg: err.message || String(err) });
+    }
+};
 
 export function loadClassicScript(src) {
     return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
+        const script = document.createElement("script");
         script.src = src;
         script.onload = () => resolve();
-        script.onerror = () => reject(new Error(src));
+        script.onerror = () => {
+            script.remove();
+            reject(new Error(src));
+        };
         document.head.appendChild(script);
     });
 }
 
-function ensureSpineRuntime(runtimeKey) {
-    if (!window.__spineRuntimes) window.__spineRuntimes = {};
-    if (window.__spineRuntimes[runtimeKey]) {
-        window.spine = window.__spineRuntimes[runtimeKey];
-        if (window.installMissingRegionGuard) window.installMissingRegionGuard(window.spine);
-        return Promise.resolve();
-    }
-    if (!spineRuntimePromises[runtimeKey]) {
-        const base = window.__ASSET_BASE__ || "/";
-        const url = `${base}vendor/spine/${runtimeKey}/spine-webgl.js`;
-        spineRuntimePromises[runtimeKey] = fetch(url).then((res) => {
+function ensureSpineRuntime(key) {
+    const runtimes = window.__spineRuntimes ||= {};
+    if (runtimes[key]) return runtimes[key];
+    if (!pendingRuntimes.has(key)) {
+        const url = (window.__ASSET_BASE__ || "/") + "vendor/spine/" + key + "/spine-webgl.js";
+        const request = fetch(url).then(res => {
             if (!res.ok) throw new Error(url);
             return res.text();
-        }).then((code) => {
-            // 3.x/4.1 会写进已经存在的全局 spine。先清掉，避免和另一版本的 class 混在同一个对象上。
-            window.spine = undefined;
+        }).then(code => {
+            // 官方脚本均声明 var spine，3.x 还会声明 __extends。用局部作用域隔离，
+            // 确保晚到的脚本不会改写正在播放的运行时或复用另一个版本的辅助函数。
             const script = document.createElement("script");
-            script.textContent = code;
-            document.head.appendChild(script);
-            window.__spineRuntimes[runtimeKey] = window.spine;
-            if (window.installMissingRegionGuard) window.installMissingRegionGuard(window.spine);
-        });
+            script.textContent = "window.__spineRuntimes[" + JSON.stringify(key) + "] = (function () {\n"
+                + code + "\nreturn spine;\n}).call({});";
+            try {
+                document.head.appendChild(script);
+                const runtime = runtimes[key];
+                if (!runtime?.SkeletonJson) throw new Error(url);
+                window.installMissingRegionGuard?.(runtime);
+                return runtime;
+            } catch (error) {
+                delete runtimes[key];
+                throw error;
+            } finally {
+                script.remove();
+            }
+        }).finally(() => pendingRuntimes.delete(key));
+        pendingRuntimes.set(key, request);
     }
-    return spineRuntimePromises[runtimeKey].then(() => {
-        window.spine = window.__spineRuntimes[runtimeKey];
-        if (window.installMissingRegionGuard) window.installMissingRegionGuard(window.spine);
-    });
+    return pendingRuntimes.get(key);
 }
 
-function ensureSpineLogic(runtimeKey) {
-    const entry = {
-        "3.6": "startSpine36",
-        "3.7": "startSpine37",
-        "3.8": "startSpine38",
-        "4.0": "startSpine40",
-        "4.1": "startSpine41",
-        "4.2": "startSpine42",
-    }[runtimeKey];
-    if (entry && typeof window[entry] === "function") return Promise.resolve();
-    if (!spineLogicPromises[runtimeKey]) {
-        const base = window.__ASSET_BASE__ || "/";
-        spineLogicPromises[runtimeKey] = loadClassicScript(`${base}runtime/logic/logic_${runtimeKey}.js`);
+function ensureSpineLogic(key) {
+    const entry = runtimeEntries[key];
+    if (typeof window[entry] === "function") return window[entry];
+    if (!pendingAdapters.has(key)) {
+        const src = (window.__ASSET_BASE__ || "/") + "runtime/logic/logic_" + key + ".js";
+        const request = loadClassicScript(src).then(() => {
+            if (typeof window[entry] !== "function") throw new Error(window.t("status.missingAdapter", { entry }));
+            return window[entry];
+        }).finally(() => pendingAdapters.delete(key));
+        pendingAdapters.set(key, request);
     }
-    return spineLogicPromises[runtimeKey];
+    return pendingAdapters.get(key);
 }
 
 window.loadScript = function(src, callback) {
     loadClassicScript(src).then(callback, () => alert(window.t("status.script", { msg: src })));
-}
-
-window.detectJsonVersion = async function(file) {
-    try {
-        const head = await window.readFileAsText(file.slice(0, 8192));
-        const match = head.match(/"spine"\s*:\s*"([^"]+)"/);
-        if (match) return match[1];
-        const text = await window.readFileAsText(file);
-        const data = JSON.parse(text);
-        return data.skeleton ? data.skeleton.spine : null;
-    } catch {
-        return null;
-    }
-}
-
-window.detectBinaryVersion = async function(file) {
-    try {
-        const buffer = await window.readFileAsArrayBuffer(file.slice(0, 1024));
-        const v = new DataView(buffer);
-        let s = "";
-        for(let i=0; i<v.byteLength; i++) {
-            let c = v.getUint8(i);
-            if(c>=32 && c<=126) s+=String.fromCharCode(c); else s+=" ";
-        }
-        let m = s.match(/(\d+\.\d+)(\.\d+)?/);
-        if(m) {
-            let ver = m[1];
-            console.log("Detected Version:", m[0]);
-            if(ver === "3.6" || ver === "3.7" || ver === "3.8" || ver === "4.0" || ver === "4.2") return m[0];
-            return "4.1";
-        }
-        console.warn("Version not detected");
-        return null;
-    } catch {
-        return null;
-    }
-}
+};

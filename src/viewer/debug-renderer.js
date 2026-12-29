@@ -48,11 +48,7 @@ window.debugRenderer = {
         if (!c || (window.viewerConfig && window.viewerConfig.isExporting)) return;
         const gl = document.getElementById("canvas");
         if (gl && gl.width > 0 && gl.height > 0) {
-            const stage = document.getElementById("canvas-wrapper");
-            const rect = stage && stage.getBoundingClientRect ? stage.getBoundingClientRect() : null;
-            const expect = window.stageMetrics.backingSize(rect && rect.width, rect && rect.height);
-            const unsizedDefault = gl.width === 300 && gl.height === 150 && (expect.width !== 300 || expect.height !== 150);
-            if (!unsizedDefault) {
+            if (gl.width !== 300 || gl.height !== 150) {
                 if (c.width !== gl.width) c.width = gl.width;
                 if (c.height !== gl.height) c.height = gl.height;
                 return;
@@ -115,10 +111,10 @@ window.debugRenderer = {
         for(let i=0; i<skeleton.slots.length; i++) {
             const slot = skeleton.slots[i];
             // 如果插槽有附件（即当前可见）
-            if(slot.attachment) {
+            if(slot.attachment && slot.bone.active !== false) {
                 let b = slot.bone;
                 // 向上回溯标记所有父骨骼
-                while(b) {
+                while(b && !activeBones.has(b)) {
                     activeBones.add(b);
                     b = b.parent;
                 }
@@ -148,12 +144,12 @@ window.debugRenderer = {
             let x = bone.worldX;
             let y = bone.worldY;
             
-            const rad = bone.worldRotation * Math.PI / 180;
-            const cos = Math.cos(rad);
-            const sin = Math.sin(rad);
-            
-            if (bone.data.length > 0) {
-                const len = bone.data.length;
+            // 世界矩阵的第一列是局部 X 轴，包含父级旋转、镜像与缩放。
+            const axis = Math.hypot(bone.a, bone.c);
+            if (bone.data.length > 0 && axis > 0) {
+                const cos = bone.a / axis;
+                const sin = bone.c / axis;
+                const len = bone.data.length * axis;
                 // 宽度受 scale 影响
                 const width = Math.min(Math.max(len * 0.1, 5 * scale), 25 * scale); 
                 
@@ -179,8 +175,7 @@ window.debugRenderer = {
                 ctx.lineTo(rightX, rightY); 
                 ctx.closePath();
                 
-                // 优先使用骨骼自带颜色(如果有)，否则使用全局配置
-                ctx.fillStyle = bone.data.color ? '#' + bone.data.color : BONE_FILL; 
+                ctx.fillStyle = BONE_FILL;
                 ctx.fill();
                 
                 ctx.strokeStyle = BONE_STROKE;
@@ -221,17 +216,9 @@ window.debugRenderer = {
         }
         return null;
     },
-    boneRotationDeg: function(bone) {
-        if (typeof bone.getWorldRotationX === "function") {
-            const deg = bone.getWorldRotationX();
-            if (Number.isFinite(deg)) return deg;
-        }
-        if (Number.isFinite(bone.worldRotation)) return bone.worldRotation;
-        return null;
-    },
     drawBoneHighlight: function(ctx, skeleton, name, zoom) {
         const bone = this.findBone(skeleton, name);
-        if (!bone || !Number.isFinite(bone.worldX) || !Number.isFinite(bone.worldY)) return;
+        if (!bone || bone.active === false || !Number.isFinite(bone.worldX) || !Number.isFinite(bone.worldY)) return;
         const z = zoom || 1;
         const x = bone.worldX;
         const y = bone.worldY;
@@ -245,13 +232,12 @@ window.debugRenderer = {
         ctx.arc(x, y, 4 / z, 0, Math.PI * 2);
         ctx.fillStyle = "#ffe14a";
         ctx.fill();
-        const deg = this.boneRotationDeg(bone);
-        if (deg != null) {
-            const rad = deg * Math.PI / 180;
-            const len = bone.data && bone.data.length > 0 ? bone.data.length : 28 / z;
+        const axis = Math.hypot(bone.a, bone.c);
+        if (axis > 0) {
+            const len = bone.data.length > 0 ? bone.data.length : 28 / (z * axis);
             ctx.beginPath();
             ctx.moveTo(x, y);
-            ctx.lineTo(x + Math.cos(rad) * len, y + Math.sin(rad) * len);
+            ctx.lineTo(x + bone.a * len, y + bone.c * len);
             ctx.lineWidth = 2.5 / z;
             ctx.strokeStyle = "#ffe14a";
             ctx.stroke();
@@ -260,7 +246,7 @@ window.debugRenderer = {
     },
     drawBoneHighlightLabel: function(ctx, c, skeleton, name, camX, camY, zoom) {
         const bone = this.findBone(skeleton, name);
-        if (!bone || !Number.isFinite(bone.worldX) || !Number.isFinite(bone.worldY)) return;
+        if (!bone || bone.active === false || !Number.isFinite(bone.worldX) || !Number.isFinite(bone.worldY)) return;
         const p = window.stageMetrics.project(bone.worldX, bone.worldY, camX, camY, zoom, c.width, c.height);
         const sx = p.x;
         const sy = p.y;

@@ -1,7 +1,8 @@
 /* Debug overlays, slot/draw-order overrides, and the performance readout.
    Unsupported runtime fields are skipped. Overrides are reapplied after AnimationState.apply. */
 (function () {
-    var overrides = {};
+    var overrides = Object.create(null);
+    var activeOverrides = [];
     var hiddenSkinBones = Object.create(null);
     var pinned = null;
     var bound = null;
@@ -12,7 +13,7 @@
         ik: 0, transform: 0, path: 0, physics: 0, draws: 0, textures: 0
     };
     var points = [];
-    var fpsAcc = 0;
+    var sampleMs = 0;
     var fpsN = 0;
     var lastTick = 0;
     var sampleAt = 0;
@@ -141,7 +142,7 @@
 
     function namesForSlot(skeleton, slotIndex) {
         var names = [];
-        var seen = {};
+        var seen = Object.create(null);
         function add(name) {
             if (!name || seen[name]) return;
             seen[name] = 1;
@@ -200,13 +201,13 @@
         var slots = skeleton.slots;
         var draw = skeleton.drawOrder;
         if (!draw || !slots) return;
-        var byName = {};
+        var byName = Object.create(null);
         for (var i = 0; i < slots.length; i++) byName[slotName(slots[i])] = slots[i];
         var next = [];
-        var used = [];
+        var used = new Set();
         function take(slot) {
-            if (!slot || used.indexOf(slot) >= 0) return;
-            used.push(slot);
+            if (!slot || used.has(slot)) return;
+            used.add(slot);
             next.push(slot);
         }
         for (var n = 0; n < names.length; n++) take(byName[names[n]]);
@@ -386,25 +387,30 @@
 
     function fillStats(el, rows) {
         if (!el) return;
-        el.replaceChildren();
+        if (el.children.length !== rows.length * 2) {
+            el.replaceChildren();
+            for (var n = 0; n < rows.length; n++) {
+                el.appendChild(document.createElement("span"));
+                el.appendChild(document.createElement("b"));
+            }
+        }
         for (var i = 0; i < rows.length; i++) {
-            var k = document.createElement("span");
-            k.textContent = rows[i][0];
-            var v = document.createElement("b");
-            v.textContent = String(rows[i][1]);
-            el.appendChild(k);
-            el.appendChild(v);
+            var k = el.children[i * 2];
+            var v = el.children[i * 2 + 1];
+            if (k.textContent !== rows[i][0]) k.textContent = rows[i][0];
+            if (v.textContent !== String(rows[i][1])) v.textContent = String(rows[i][1]);
         }
     }
 
     function paintPoints() {
         var el = document.getElementById("debug-point-readout");
         if (!el) return;
-        el.replaceChildren();
         if (!window.viewerConfig.debugPoints) {
-            el.textContent = t("debug.pointsIdle");
+            var hint = t("debug.pointsIdle");
+            if (el.textContent !== hint) el.textContent = hint;
             return;
         }
+        el.replaceChildren();
         if (!points.length) {
             el.textContent = t("debug.pointsEmpty");
             return;
@@ -418,13 +424,17 @@
     }
 
     function paintStats() {
-        var rows = statRows();
         var hud = document.getElementById("stats-hud");
-        if (hud) {
-            hud.classList.toggle("on", !!(window.viewerConfig && window.viewerConfig.showStats));
-            fillStats(hud, rows);
+        var panel = document.getElementById("debug-stats-readout");
+        var showHud = !!window.viewerConfig.showStats;
+        var showPanel = panel?.closest(".ui-group")?.classList.contains("open");
+        if (hud) hud.classList.toggle("on", showHud);
+        if (showHud || showPanel || window.viewerConfig.debugPoints) measure(window.skeleton);
+        if (showHud || showPanel) {
+            var rows = statRows();
+            if (showHud) fillStats(hud, rows);
+            if (showPanel) fillStats(panel, rows);
         }
-        fillStats(document.getElementById("debug-stats-readout"), rows);
         paintPoints();
     }
 
@@ -511,6 +521,16 @@
             if (o && o.hidden) continue;
             restoreSlot(findSlot(skeleton, names[i]));
         }
+    }
+
+    // 只在设置改变时定位插槽。主舞台和导出骨架共享数据，具有相同的插槽下标。
+    function indexOverrides() {
+        activeOverrides = [];
+        if (!bound) return;
+        bound.slots.forEach(function (slot, i) {
+            const item = overrides[slotKey(slot, i)];
+            if (item) activeOverrides.push({ index: i, item });
+        });
     }
 
     function buildSlots() {
@@ -828,17 +848,16 @@
             if (lastTick) {
                 var dt = now - lastTick;
                 if (dt > 0 && dt < 1000) {
-                    fpsAcc += 1000 / dt;
+                    sampleMs += dt;
                     fpsN += 1;
                 }
             }
             lastTick = now;
             if (!sampleAt || now - sampleAt > 250) {
-                stats.fps = fpsN ? fpsAcc / fpsN : stats.fps;
-                fpsAcc = 0;
+                stats.fps = sampleMs ? 1000 * fpsN / sampleMs : stats.fps;
+                sampleMs = 0;
                 fpsN = 0;
                 sampleAt = now;
-                measure(skeleton);
                 paintStats();
             }
         },
@@ -846,11 +865,9 @@
             if (!skeleton || !skeleton.slots) return;
             // Side-by-side copies animate on their own skeletons. Slot overrides,
             // including hierarchy skin hides, belong to the focused skeleton only.
-            if (window.skeleton && skeleton !== window.skeleton) return;
-            for (var i = 0; i < skeleton.slots.length; i++) {
+            if (skeleton !== bound && skeleton !== window.viewerConfig.exportScene?.skeleton) return;
+            for (const { index: i, item: o } of activeOverrides) {
                 var slot = skeleton.slots[i];
-                var o = overrides[slotKey(slot, i)];
-                if (!o) continue;
                 if (o.attachment) {
                     var att = findAttachment(skeleton, i, o.attachment);
                     if (att && typeof slot.setAttachment === "function") {
@@ -913,7 +930,9 @@
             var skeleton = window.skeleton || null;
             if (skeleton !== bound) {
                 bound = skeleton;
-                overrides = {};
+                overrides = Object.create(null);
+                activeOverrides = [];
+                stats.fps = sampleMs = fpsN = lastTick = sampleAt = 0;
                 pinned = null;
                 hiddenSkinBones = Object.create(null);
             }
@@ -930,7 +949,8 @@
                     if (overrides[slotKey(skeleton.slots[i], i)]) restoreSlot(skeleton.slots[i]);
                 }
             }
-            overrides = {};
+            overrides = Object.create(null);
+            activeOverrides = [];
             hiddenSkinBones = Object.create(null);
             buildSlots();
             if (window.refreshBoneTree) window.refreshBoneTree();
@@ -950,6 +970,7 @@
             else delete hiddenSkinBones[name];
             var skeleton = window.skeleton;
             restoreNamed(skeleton, syncSkinHides(skeleton));
+            indexOverrides();
             if (skeleton) api.afterApply(skeleton);
             buildSlots();
             if (window.refreshBoneTree) window.refreshBoneTree();
@@ -990,6 +1011,7 @@
                 else if (e.target.classList.contains("debug-att")) o.attachment = e.target.value || null;
                 if (!o.hidden && !o.tint && !o.attachment && !o.visUser) delete overrides[name];
                 else overrides[name] = o;
+                indexOverrides();
             });
         }
         if (order) {

@@ -1,4 +1,4 @@
-# 仅监听 127.0.0.1 的静态文件服务。不依赖 Python / Node，也不需要管理员权限。
+﻿# 仅监听 127.0.0.1 的静态文件服务。保留 UTF-8 BOM，供 Windows PowerShell 5.1 识别。
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Split-Path -Parent $MyInvocation.MyCommand.Path)).Path
 if (-not $root.EndsWith("\")) { $root = $root + "\" }
@@ -40,17 +40,16 @@ function Find-Port([int]$start) {
 }
 
 function Read-Headers($stream) {
-    $ms = New-Object System.IO.MemoryStream
-    $buf = New-Object byte[] 1
-    while ($ms.Length -lt 16384) {
-        $n = $stream.Read($buf, 0, 1)
+    $buf = New-Object byte[] 16384
+    $count = 0
+    while ($count -lt $buf.Length) {
+        $n = $stream.Read($buf, $count, $buf.Length - $count)
         if ($n -le 0) { return $null }
-        $ms.Write($buf, 0, 1)
-        if ($ms.Length -ge 4) {
-            $arr = $ms.ToArray()
-            $i = $arr.Length - 4
-            if ($arr[$i] -eq 13 -and $arr[$i+1] -eq 10 -and $arr[$i+2] -eq 13 -and $arr[$i+3] -eq 10) {
-                return [Text.Encoding]::ASCII.GetString($arr)
+        $first = [Math]::Max(0, $count - 3)
+        $count += $n
+        for ($i = $first; $i -le $count - 4; $i++) {
+            if ($buf[$i] -eq 13 -and $buf[$i+1] -eq 10 -and $buf[$i+2] -eq 13 -and $buf[$i+3] -eq 10) {
+                return [Text.Encoding]::ASCII.GetString($buf, 0, $i + 4)
             }
         }
     }

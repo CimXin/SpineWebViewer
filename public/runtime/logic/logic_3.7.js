@@ -1,121 +1,19 @@
-// ==========================================
-// Spine 3.7 渲染逻辑 (Clone from 3.8, adapted for 3.7)
-// ==========================================
-
+// Spine 3.7 适配器。加载器统一读取文件和检查加载序号，适配器同步创建舞台。
 var canvas, gl, shader, batcher, mvp, skeletonRenderer;
-var skeleton, animationState;
-var lastTime = Date.now();
-var camX=0, camY=0, camZoom=1.0;
+var skeleton, animationState, camX, camY, camZoom;
 
-function startSpine37(canvasElement, files) {
-    if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);
-
+function startSpine37(canvasElement, context, skeletonData) {
     canvas = canvasElement;
-    gl = canvas.getContext("webgl", { alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
-    
-    if(!gl) return;
-
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    
-    // Spine 3.7 WebGL Runtime differences:
-    // Some classes might be in different namespaces or have different constructors.
-    // Assuming spine-webgl-3.7.js exposes 'spine' global similar to 3.8 but check for 'webgl' namespace.
-    
-    if (!spine.webgl) {
-        console.error("Spine 3.7 WebGL runtime not loaded properly.");
-        return;
-    }
-
+    gl = context;
+    camX = camY = 0;
+    camZoom = 1;
     shader = spine.webgl.Shader.newTwoColoredTextured(gl);
     batcher = new spine.webgl.PolygonBatcher(gl);
     mvp = new spine.webgl.Matrix4();
     skeletonRenderer = new spine.webgl.SkeletonRenderer(gl);
-    
-    skeletonRenderer.premultipliedAlpha = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
-    addPmaToggle37();
-    loadFiles37(files);
-}
-
-function addPmaToggle37() {
-    const chk = document.getElementById('chk-pma');
-    if (chk) {
-        window.viewerConfig.pmaEnabled = chk.checked;
-        chk.onchange = (e) => {
-            window.viewerConfig.pmaEnabled = e.target.checked;
-        };
-    }
-}
-
-async function loadFiles37(files) {
-    const myLoadId = window.viewerConfig.currentLoadId;
-    let map = { atlas: null, main: null, type: null };
-    for(let f of files) {
-        let name = f.name.toLowerCase();
-        if(name.endsWith('.atlas') || name.endsWith('.atlas.txt')) map.atlas = f;
-        else if(name.endsWith('.skel') || name.endsWith('.skel.bytes')) { map.main = f; map.type = 'binary'; }
-        else if(name.endsWith('.json') || name.endsWith('.json.txt')) { map.main = f; map.type = 'json'; }
-    }
-
-    try {
-        const atlasText = await readFileAsText(map.atlas);
-        const atlasPages = await window.readAtlasPagesOrReport(files, atlasText, myLoadId);
-        if (!atlasPages) return;
-        if(!gl || gl.isContextLost()) {
-            if (window.log) window.log(window.t("status.webglLost"), "status.webglLost");
-            return;
-        }
-        try {
-        
-        const unpack = window.viewerConfig.unpackEnabled || false;
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, unpack);
-        
-        const TextureCtor = spine.webgl && spine.webgl.GLTexture ? spine.webgl.GLTexture : spine.GLTexture;
-        const spineAtlas = window.buildSpineAtlas(spine, gl, atlasText, atlasPages, TextureCtor).atlas;
-        const atlasLoader = new spine.AtlasAttachmentLoader(spineAtlas);
-            
-            let skeletonData;
-            // Note: Spine 3.7 JS runtime usually doesn't support Binary (.skel) officially in the web version 
-            // unless using a specific third-party port or if the official one added it later.
-            // Official spine-ts 3.7 does NOT support binary.
-            // We will try JSON.
-            
-            if(map.type === 'binary') {
-                alert(window.t("status.bin37"));
-                if (window.log) window.log(window.t("status.bin37log"), "status.bin37log");
-                return;
-            } else {
-                const text = await readFileAsText(map.main);
-                const skeletonJson = new spine.SkeletonJson(atlasLoader);
-                skeletonJson.scale = 1.0;
-                skeletonData = skeletonJson.readSkeletonData(JSON.parse(text));
-            }
-            
-            setupSkeleton37(skeletonData);
-            
-            document.getElementById('ui').style.display = 'block';
-            document.getElementById('controls').style.display = 'flex';
-            document.getElementById('version-label').innerText = "Spine 3.7 (JSON Only)";
-            document.getElementById('version-label').style.color = "#ffaa00";
-            
-            if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);
-            render37();
-                const ver = skeletonData && skeletonData.version;
-                if (window.log) window.log(ver ? window.t("status.version", { v: ver }) : window.t("status.loaded"), ver ? "status.version" : "status.loaded", ver ? { v: ver } : undefined);
-            } catch (e) {
-                console.error(e);
-                const detail = e && e.message ? e.message : e;
-                const msg = window.t("status.loadFail", { msg: detail });
-                if (window.log) window.log(msg, "status.loadFail", { msg: String(detail) });
-                alert(msg);
-            }
-
-    } catch(e) {
-        console.error(e);
-        const detail = e && e.message ? e.message : e;
-        const msg = window.t("status.err37", { msg: detail });
-        if (window.log) window.log(msg, "status.err37", { msg: String(detail) });
-        alert(msg);
-    }
+    skeletonRenderer.premultipliedAlpha = !!window.viewerConfig.pmaEnabled;
+    setupSkeleton37(skeletonData);
+    return render37;
 }
 
 function setupSkeleton37(skeletonData) {
@@ -123,13 +21,13 @@ function setupSkeleton37(skeletonData) {
     skeleton.setToSetupPose();
     skeleton.updateWorldTransform();
     skeleton.x = 0; skeleton.y = 0;
-    
+
     window.skeleton = skeleton;
-    window.spineInstance = { skeleton: skeleton, state: animationState, gl: gl };
 
     var stateData = new spine.AnimationStateData(skeleton.data);
     animationState = new spine.AnimationState(stateData);
     window.animationState = animationState;
+    window.spineInstance = { skeleton, state: animationState, gl };
 
     const animSelect = document.getElementById('anim-select');
     animSelect.innerHTML = "";
@@ -138,7 +36,8 @@ function setupSkeleton37(skeletonData) {
         opt.value = a.name; opt.text = a.name; animSelect.appendChild(opt);
     });
     if(skeleton.data.animations.length > 0) animationState.setAnimation(0, skeleton.data.animations[0].name, true);
-    
+    if (window.animDirector) window.animDirector.attach();
+
     // === 3.7 皮肤混搭逻辑 ===
     // Similar to 3.8
     const skinNames = skeleton.data.skins.map(s => s.name);
@@ -177,10 +76,10 @@ function setupSkeleton37(skeletonData) {
             });
             skeleton.setSkin(newMixSkin);
         }
-        
+
         skeleton.setSlotsToSetupPose();
         skeleton.setToSetupPose();
-        
+
         if(animationState) animationState.apply(skeleton);
         if (window.debugTools) window.debugTools.afterApply(skeleton);
         skeleton.updateWorldTransform();
@@ -194,16 +93,12 @@ function setupSkeleton37(skeletonData) {
         if (window.animDirector) window.animDirector.playPrimary(animSelect.value);
         else animationState.setAnimation(0, animSelect.value, true);
     };
-    if (window.animDirector) window.animDirector.attach();
-    
+
     bindControls37();
     updateControls37();
-    
-    // 触发加载完成回调 (Spine 3.7 初始化完成)
-    if(window.onSpineLoaded) window.onSpineLoaded();
 }
 
-function render37() {
+function render37(now) {
     window.viewerConfig.animRequestId = requestAnimationFrame(render37);
 
     if(!canvas.parentElement) {
@@ -211,18 +106,8 @@ function render37() {
         return;
     }
 
-    let now = Date.now();
-    const targetFps = window.viewerConfig.targetFps || 30;
-    const interval = 1000 / targetFps;
-    const elapsed = now - lastTime;
-
-    if (elapsed < interval) return;
-
-    lastTime = now - (elapsed % interval);
-    let delta = elapsed / 1000;
-    
-    delta *= (window.viewerConfig.speed || 1.0);
-    
+    const delta = window.animControl.nextDelta(now);
+    if (delta === null) return;
     const isExporting = window.viewerConfig.isExporting;
     
     if (!isExporting) window.syncStageCanvas(canvas);
@@ -244,27 +129,7 @@ function render37() {
     }
 
     if (skeleton && animationState) {
-        const ctrl = window.animControl;
-        let track = animationState.tracks[0];
-        
-        if (track) {
-            if (ctrl) ctrl.updateUI(track.trackTime, track.animation.duration);
-            if (ctrl && ctrl.isScrubbing && ctrl.targetTime >= 0) {
-                track.trackTime = ctrl.targetTime;
-            } 
-            else if (ctrl && !ctrl.isPlaying) {
-                animationState.update(0); 
-            }
-            else {
-                animationState.update(delta);
-            }
-        } else {
-            animationState.update(delta);
-        }
-
-        animationState.apply(skeleton);
-        if (window.debugTools) window.debugTools.afterApply(skeleton);
-        skeleton.updateWorldTransform();
+        const model = window.animControl.applyFrame(skeleton, animationState, delta);
         
         shader.bind();
         if (window.stageCompare && window.stageCompare.beforeDraw) {
@@ -288,7 +153,7 @@ function render37() {
         batcher.begin(shader);
         const drawOne = (sk) => skeletonRenderer.draw(batcher, sk);
         window.spineAttachments?.draw("back", drawOne, delta);
-        drawOne(skeleton);
+        drawOne(model);
         window.spineAttachments?.draw("front", drawOne, delta);
         if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
         batcher.end();

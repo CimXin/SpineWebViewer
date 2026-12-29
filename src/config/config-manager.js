@@ -34,13 +34,13 @@ window.saveConfig = function() {
             opacity: document.getElementById('bg-opacity').value
         }
     };
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    window.viewerStorage.setItem(CONFIG_KEY, JSON.stringify(config));
     // console.log("Config saved:", config);
 }
 
 window.loadConfig = function() {
     try {
-        const raw = localStorage.getItem(CONFIG_KEY);
+        const raw = window.viewerStorage.getItem(CONFIG_KEY);
         if (!raw) {
             window.configLoaded = true;
             return;
@@ -75,15 +75,14 @@ window.loadConfig = function() {
             if(window.viewerConfig) window.viewerConfig.boneScale = parseFloat(config.boneScale);
         }
 
-        // 恢复播放设置
-        if (config.speed) {
-            document.getElementById('speed-select').value = config.speed;
-            if(window.viewerConfig) window.viewerConfig.speed = parseFloat(config.speed);
+        // 旧版或损坏的配置可能含已移除的选项，保留页面默认值。
+        function restoreOption(id, value) {
+            const select = document.getElementById(id);
+            if ([...select.options].some(option => option.value === String(value))) select.value = value;
+            return select.value;
         }
-        if (config.fps) {
-            document.getElementById('fps-select').value = config.fps;
-            if(window.viewerConfig) window.viewerConfig.targetFps = parseInt(config.fps);
-        }
+        window.viewerConfig.speed = Number(restoreOption('speed-select', config.speed));
+        window.viewerConfig.targetFps = Number(restoreOption('fps-select', config.fps));
 
         // 恢复 PMA 和 Unpack
         if (config.pmaUserSet && config.pma !== undefined) {
@@ -109,9 +108,10 @@ window.loadConfig = function() {
         // 恢复导出设置
         if (config.exportParams) {
             if(config.exportParams.prefix) document.getElementById('export-prefix').value = config.exportParams.prefix;
-            if(config.exportParams.digits) document.getElementById('export-digits').value = config.exportParams.digits;
-            if(config.exportParams.format) document.getElementById('export-format').value = config.exportParams.format;
-            if(config.exportParams.scale) document.getElementById('export-scale').value = config.exportParams.scale;
+            restoreOption('export-digits', config.exportParams.digits);
+            restoreOption('export-format', config.exportParams.format);
+            const scale = Number(config.exportParams.scale);
+            if (scale >= 0.1 && scale <= 5) document.getElementById('export-scale').value = scale;
         }
 
         // 恢复背景图参数

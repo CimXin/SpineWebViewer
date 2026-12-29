@@ -1,5 +1,5 @@
 // 3.x 的二进制头使用短字符串保存 hash，4.x 固定为 8 字节。后面紧跟版本字符串。
-function binaryVersion(bytes) {
+export function binaryVersion(bytes) {
     for (const offset of [8, bytes[0] || 1]) {
         if (offset >= bytes.length) continue;
         const length = bytes[offset] - 1;

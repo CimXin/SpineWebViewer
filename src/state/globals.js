@@ -1,16 +1,20 @@
-function toggleSection(header) {
-    const group = header.parentElement;
-    const content = group.querySelector('.ui-content');
-    const arrow = group.querySelector('.ui-arrow');
-    
-    if (content.style.display === 'none') {
-        content.style.display = 'block';
-        arrow.style.transform = 'rotate(90deg)'; 
-    } else {
-        content.style.display = 'none';
-        arrow.style.transform = 'rotate(0deg)'; 
+// 禁用站点存储或空间不足时，仍可在本页使用收藏和视图偏好。
+const unsavedPreferences = new Map();
+window.viewerStorage = {
+    getItem(key) {
+        if (unsavedPreferences.has(key)) return unsavedPreferences.get(key);
+        try { return localStorage.getItem(key); }
+        catch { return null; }
+    },
+    setItem(key, value) {
+        try {
+            localStorage.setItem(key, value);
+            unsavedPreferences.delete(key);
+        } catch {
+            unsavedPreferences.set(key, value);
+        }
     }
-}
+};
 
 window.setBoneColor = function(c) {
     document.getElementById('bone-color').value = c;
@@ -18,6 +22,7 @@ window.setBoneColor = function(c) {
 }
 
 window.setBgColor = function(c) {
+    window.viewerConfig.bgType = 'color';
     document.getElementById('bg-color').value = c;
     const wrapper = document.getElementById('canvas-wrapper');
     wrapper.style.backgroundColor = c;
@@ -30,6 +35,7 @@ window.setBgColor = function(c) {
 }
 
 window.setBgCheckerboard = function() {
+    window.viewerConfig.bgType = 'checkerboard';
     const wrapper = document.getElementById('canvas-wrapper');
     // Photoshop 风格灰白棋盘格
     wrapper.style.backgroundColor = "#fff";
@@ -139,6 +145,18 @@ window.stageMetrics = {
         return {
             x: width / 2 + (worldX - camX) * z,
             y: height / 2 - (worldY - camY) * z
+        };
+    },
+    // 4.0/4.1 正交相机使用初始姿势包围盒，小素材保留 1:1，大素材缩小并留边。
+    orthoHome(bounds, data, canvas) {
+        const usable = box => box.width > 0 && box.height > 0
+            && [box.x, box.y, box.width, box.height].every(Number.isFinite);
+        const box = usable(bounds) ? bounds : data;
+        if (!usable(box)) return { x: 0, y: 0, zoom: 1 };
+        return {
+            x: box.x + box.width / 2,
+            y: box.y + box.height / 2,
+            zoom: Math.max(1, box.width / (canvas.width * 0.8), box.height / (canvas.height * 0.8))
         };
     },
     // 4.0/4.1 OrthoCamera.zoom 放大视锥（越大越缩小）。3.6–3.8 与 4.2 存的是放大倍率。

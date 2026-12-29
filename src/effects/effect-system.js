@@ -1,11 +1,23 @@
-// ==========================================
-// 特效系统 (重构版：主动管理)
-// ==========================================
-console.log("Effect System Loaded v1.2 - Scale XY Split");
-
+// 精灵图只保留一份解码后的图片。预览、缩略图与舞台都直接读取源矩形。
+function drawEffectFrame(ctx, effect, index, thumbnail = false) {
+    const image = effect.sheet || effect.frames[index];
+    const w = effect.width ?? image.width;
+    const h = effect.height ?? image.height;
+    const sx = effect.sheet ? index % effect.cols * w : 0;
+    const sy = effect.sheet ? Math.floor(index / effect.cols) * h : 0;
+    if (thumbnail) {
+        const { width, height } = ctx.canvas;
+        const scale = Math.min(width / w, height / h);
+        const dw = w * scale, dh = h * scale;
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(image, sx, sy, w, h, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    } else {
+        ctx.drawImage(image, sx, sy, w, h, -w / 2, -h + 20, w, h);
+    }
+}
 window.effectSystem = {
-    effects: {}, // { 'boom': { frames: [], fps: 30 } }
-    bindings: {}, // { 'footstep': 'boom' }
+    effects: Object.create(null), // { 'boom': { frames: [], fps: 30 } }
+    bindings: Object.create(null), // { 'footstep': 'boom' }
     activeEffects: [],
     currentEvents: [], // 当前骨架的所有事件名
     
@@ -22,228 +34,93 @@ window.effectSystem = {
         if(tab === 'bind') this.refreshBindList();
     },
 
-    // 1. 加载特效 (支持多层子文件夹)
-    loadEffectFromFiles: async function(files) {
-        if(!files || files.length === 0) return;
-        console.log("Loading effects from", files.length, "files/entries");
-        
-        const loadingMsg = document.createElement('div');
-        loadingMsg.style.cssText = "position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#111;color:#f6f6f4;padding:16px 18px;border-radius:0;border:1px solid #f6f6f4;font-family:Inter,sans-serif;z-index:999;";
-        loadingMsg.innerText = window.t("fx.analyzing");
-        document.body.appendChild(loadingMsg);
+    registerEffect(name, source) {
+        let id = name;
+        for (let n = 1; this.effects[id]; n++) id = name + "_" + n;
+        this.effects[id] = {
+            name: id, fps: 30, scaleX: 1, scaleY: 1, rotation: 0, offsetX: 0, offsetY: 0,
+            ...source
+        };
+    },
 
+    async loadEffectFromFiles(files) {
+        if (!files?.length) return;
+        const groups = new Map();
+        for (const file of files) {
+            if (!/\.(png|jpe?g|webp)$/i.test(file.name)) continue;
+            const path = file.webkitRelativePath || file.name;
+            const folder = path.substring(0, path.lastIndexOf('/'));
+            if (!groups.has(folder)) groups.set(folder, []);
+            groups.get(folder).push(file);
+        }
+        if (!groups.size) return alert(window.t("fx.noneFound"));
+
+        const loading = document.createElement('div');
+        loading.style.cssText = "position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#111;color:#f6f6f4;padding:16px 18px;z-index:999;";
+        loading.textContent = window.t("fx.loadingN", { n: groups.size });
+        document.body.appendChild(loading);
         try {
-            // 1. 归类文件到文件夹映射表
-            const folderMap = {}; // { "folderName": [file1, file2...] }
-            const rootImages = [];
-
-            for(let i=0; i<files.length; i++) {
-                let f = files[i];
-                // 过滤非图片
-                if(!f.name.toLowerCase().match(/\.(png|jpg|jpeg|webp)$/)) continue;
-
-                // 获取路径信息
-                // webkitRelativePath 格式通常是 "RootFolder/SubFolder/Image.png"
-                // 如果是直接选择的文件，可能没有 webkitRelativePath 或很短
-                const pathParts = (f.webkitRelativePath || "").split('/');
-                
-                if (pathParts.length > 1) {
-                    // 取倒数第二部分作为所属文件夹名 (即特效名)
-                    // 例如: "Assets/Effects/Fire/001.png" -> folderName = "Fire"
-                    const folderName = pathParts[pathParts.length - 2];
-                    if(!folderMap[folderName]) folderMap[folderName] = [];
-                    folderMap[folderName].push(f);
-                } else {
-                    // 根目录下的图片
-                    rootImages.push(f);
-                }
-            }
-
-            // 如果根目录下也有图片，把它们作为一个名为 "Root" (或手动指定) 的特效，或者忽略
-            // 这里策略：如果有文件夹，优先加载文件夹；如果只有根目录图片，加载根目录
-            // 为了响应用户 "检测子文件的所有内容" 的需求，我们重点处理 folderMap
-            
-            const tasks = Object.keys(folderMap).map(async (folderName) => {
-                const imageFiles = folderMap[folderName];
-                
-                // 排序
-                imageFiles.sort((a, b) => {
-                    const nA = a.name.replace(/\D/g, ''); 
-                    const nB = b.name.replace(/\D/g, '');
-                    return parseInt(nA || 0) - parseInt(nB || 0);
-                });
-
-                // 加载图片
-                const loadedImages = [];
-                for(let f of imageFiles) {
-                    const url = await window.readFileAsDataURL(f);
-                    const img = new Image();
-                    img.src = url;
-                    await new Promise(r => img.onload = r);
-                    loadedImages.push(img);
-                }
-
-                return { name: folderName, frames: loadedImages };
-            });
-
-            // 如果没有子文件夹，尝试加载根目录（兼容旧行为）
-            if(tasks.length === 0 && rootImages.length > 0) {
-                let defaultName = "Imported_Effect";
-                if(rootImages[0].webkitRelativePath) {
-                    const p = rootImages[0].webkitRelativePath.split('/')[0];
-                    if(p) defaultName = p;
-                }
-                
-                tasks.push((async () => {
-                    rootImages.sort((a, b) => {
-                        const nA = a.name.replace(/\D/g, ''); 
-                        const nB = b.name.replace(/\D/g, '');
-                        return parseInt(nA || 0) - parseInt(nB || 0);
-                    });
-                    const loadedImages = [];
-                    for(let f of rootImages) {
-                        const url = await window.readFileAsDataURL(f);
-                        const img = new Image();
-                        img.src = url;
-                        await new Promise(r => img.onload = r);
-                        loadedImages.push(img);
-                    }
-                    return { name: defaultName, frames: loadedImages };
-                })());
-            }
-
-            if(tasks.length === 0) {
-                alert(window.t("fx.noneFound"));
-                return;
-            }
-
-            loadingMsg.innerText = window.t("fx.loadingN", { n: tasks.length });
-            
-            // 并行执行所有加载任务
-            const results = await Promise.all(tasks);
-
-            // 注册到系统
-            results.forEach(res => {
-                let finalName = res.name;
-                let counter = 1;
-                // 防止重名覆盖
-                while(this.effects[finalName]) finalName = res.name + "_" + counter++;
-                
-                this.effects[finalName] = {
-                    name: finalName,
-                    frames: res.frames,
-                    fps: 30,
-                    scaleX: 1.0,
-                    scaleY: 1.0,
-                    rotation: 0,
-                    offsetX: 0,
-                    offsetY: 0
-                };
-            });
-            
+            const compare = new Intl.Collator(undefined, { numeric: true });
+            const results = await Promise.all([...groups].map(async ([folder, files]) => {
+                files.sort((a, b) => compare.compare(a.name, b.name));
+                const frames = [];
+                for (const file of files) frames.push(await window.loadImageElement(file));
+                return { name: folder.split('/').pop() || "Imported_Effect", frames };
+            }));
+            for (const { name, frames } of results) this.registerEffect(name, { frames, frameCount: frames.length });
             this.updateResList();
             alert(window.t("fx.importedN", { n: results.length }));
-
-        } catch(e) {
-            console.error(e);
-            alert(window.t("fx.loadFail", { msg: e.message }));
+        } catch (error) {
+            alert(window.t("fx.loadFail", { msg: error.message }));
         } finally {
-            if(loadingMsg.parentNode) loadingMsg.parentNode.removeChild(loadingMsg);
+            loading.remove();
         }
     },
 
-    // --- 精灵图相关 ---
-    pendingSheetFile: null,
-    
-    openSheetConfig: function(file) {
-        if(!file) return;
-        this.pendingSheetFile = file;
-        
-        // 预览图片
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            document.getElementById('sheet-preview').src = e.target.result;
-            document.getElementById('sheet-modal').style.display = 'flex';
-            
-            // 重置输入
+    pendingSheet: null,
+
+    async openSheetConfig(file) {
+        if (!file) return;
+        document.getElementById('sprite-sheet-upload').value = "";
+        try {
+            const sheet = await window.loadImageElement(file);
+            const name = file.name.replace(/\.[^.]+$/, "");
+            this.pendingSheet = { name, sheet };
+            const ctx = document.getElementById('sheet-preview').getContext('2d');
+            drawEffectFrame(ctx, { frames: [sheet] }, 0, true);
             document.getElementById('sheet-rows').value = 1;
             document.getElementById('sheet-cols').value = 1;
             document.getElementById('sheet-total').value = "";
-        };
-        reader.readAsDataURL(file);
-        
-        // 清空 input 使得同一文件可以再次触发 change
-        document.getElementById('sprite-sheet-upload').value = "";
-    },
-    
-    confirmSlice: async function() {
-        if(!this.pendingSheetFile) return;
-        
-        const rows = parseInt(document.getElementById('sheet-rows').value) || 1;
-        const cols = parseInt(document.getElementById('sheet-cols').value) || 1;
-        let total = parseInt(document.getElementById('sheet-total').value);
-        
-        if(!total) total = rows * cols;
-        
-        const file = this.pendingSheetFile;
-        const name = file.name.split('.')[0]; // 去掉扩展名
-        
-        try {
-            // 加载大图
-            const url = await window.readFileAsDataURL(file);
-            const img = new Image();
-            img.src = url;
-            await new Promise(r => img.onload = r);
-            
-            // 计算切片
-            const frameW = Math.floor(img.width / cols);
-            const frameH = Math.floor(img.height / rows);
-            
-            const frames = [];
-            
-            for(let i=0; i<total; i++) {
-                const row = Math.floor(i / cols);
-                const col = i % cols;
-                
-                const canvas = document.createElement('canvas');
-                canvas.width = frameW;
-                canvas.height = frameH;
-                const ctx = canvas.getContext('2d');
-                
-                // drawImage(image, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight)
-                ctx.drawImage(img, col * frameW, row * frameH, frameW, frameH, 0, 0, frameW, frameH);
-                
-                // 转回 Image 对象，以便兼容现有渲染逻辑
-                const newImg = new Image();
-                newImg.src = canvas.toDataURL('image/png');
-                frames.push(newImg);
-            }
-            
-            // 存入系统
-            let finalName = name;
-            let counter = 1;
-            while(this.effects[finalName]) finalName = name + "_" + counter++;
-            
-            this.effects[finalName] = {
-                name: finalName,
-                frames: frames,
-                fps: 30,
-                scaleX: 1.0,
-                scaleY: 1.0,
-                rotation: 0,
-                offsetX: 0,
-                offsetY: 0
-            };
-            
-            this.updateResList();
-            document.getElementById('sheet-modal').style.display = 'none';
-            
-        } catch(e) {
-            console.error(e);
-            alert(window.t("fx.sliceFail", { msg: e.message }));
+            document.getElementById('sheet-modal').style.display = 'flex';
+        } catch (error) {
+            alert(window.t("fx.loadFail", { msg: error.message }));
         }
     },
-    // ------------------
+
+    closeSheet() {
+        this.pendingSheet = null;
+        document.getElementById('sheet-modal').style.display = 'none';
+    },
+
+    confirmSlice() {
+        if (!this.pendingSheet) return;
+        const { sheet, name } = this.pendingSheet;
+        const rows = Number(document.getElementById('sheet-rows').value);
+        const cols = Number(document.getElementById('sheet-cols').value);
+        const total = document.getElementById('sheet-total').value.trim();
+        const frameCount = total ? Number(total) : rows * cols;
+        if (![rows, cols, frameCount].every(n => Number.isInteger(n) && n > 0)
+            || rows > sheet.height || cols > sheet.width || frameCount > rows * cols) {
+            return alert(window.t("sheet.invalid"));
+        }
+        this.registerEffect(name, {
+            sheet, cols, frameCount,
+            width: Math.floor(sheet.width / cols),
+            height: Math.floor(sheet.height / rows)
+        });
+        this.updateResList();
+        this.closeSheet();
+    },
     updateResList: function() {
         const list = document.getElementById('effect-res-list');
         list.innerHTML = "";
@@ -268,12 +145,13 @@ window.effectSystem = {
             row.onmouseout = () => row.style.background = "transparent";
             
             // 缩略图
-            const thumb = document.createElement('img');
-            thumb.src = eff.frames[0].src;
+            const thumb = document.createElement('canvas');
+            thumb.width = thumb.height = 32;
+            drawEffectFrame(thumb.getContext('2d'), eff, 0, true);
             thumb.style.cssText = "width:32px; height:32px; object-fit:contain; background:#f6f6f4; margin-right:10px; border-radius:0; border:1px solid #111;";
             
             const info = document.createElement('span');
-            info.innerText = window.t("fx.frames", { name: name, n: eff.frames.length });
+            info.innerText = window.t("fx.frames", { name: name, n: eff.frameCount });
             info.style.cssText = "color:#111; font-size:13px; flex:1;";
             
             // 按钮组
@@ -525,7 +403,7 @@ window.effectSystem = {
             
             // 左侧：事件名
             const lbl = document.createElement('div');
-            lbl.innerHTML = `<span style="color:#ffcc00;">⚡</span> ${evtName}`;
+            lbl.textContent = '⚡ ' + evtName;
             lbl.style.cssText = "color:#eee; font-size:14px; font-weight:bold; min-width:80px; margin-top:5px;";
             
             // 中间：层级堆栈容器 (垂直布局)
@@ -679,12 +557,7 @@ window.effectSystem = {
                     this.bindings[evtName] = boundEffects;
                     
                     // 清理残留
-                    this.activeEffects = this.activeEffects.filter(inst => inst.effectId !== effObj.id);
-                    if(this.activeEffects.length === 0) {
-                        this.isLooping = false;
-                        const cvsF = document.getElementById('effect-canvas');
-                        if(cvsF) cvsF.getContext('2d').clearRect(0, 0, cvsF.width, cvsF.height);
-                    }
+                    this.stopBinding(evtName, effObj.id);
                 };
 
                 pBtnMinus.onclick = (e) => {
@@ -729,12 +602,7 @@ window.effectSystem = {
                         this.bindings[evtName] = boundEffects;
                         
                         // 清理
-                        this.activeEffects = this.activeEffects.filter(inst => inst.effectId !== effObj.id);
-                        if(this.activeEffects.length === 0) {
-                            this.isLooping = false;
-                            const cvsF = document.getElementById('effect-canvas');
-                            if(cvsF) cvsF.getContext('2d').clearRect(0, 0, cvsF.width, cvsF.height);
-                        }
+                        this.stopBinding(evtName, effObj.id);
                     }
                 };
 
@@ -762,6 +630,7 @@ window.effectSystem = {
                     // 直接使用 realIndex 更新
                     boundEffects.splice(realIndex, 1);
                     this.bindings[evtName] = boundEffects;
+                    this.stopBinding(evtName, effObj.id);
                     this.refreshBindList();
                 };
 
@@ -832,7 +701,7 @@ window.effectSystem = {
         if(!eff) return null;
         
         // 确保 zIndex 是数字
-        const z = parseInt(zIndex) || 1;
+        const z = Number(zIndex);
         
         const instanceId = options.instanceId || Math.random().toString(36).substr(2, 9);
         
@@ -849,7 +718,7 @@ window.effectSystem = {
             frameIndex: 0,
             x: worldX,
             y: worldY,
-            zIndex: z, 
+            zIndex: Number.isFinite(z) ? z : 1,
             lastTime: Date.now(),
             accumTime: 0,
             currentLoop: 0,
@@ -857,20 +726,34 @@ window.effectSystem = {
             isPreview: options.isPreview || false // 存储是否为预览模式
         });
         
-        if(!this.isLooping) {
-            this.isLooping = true;
-            requestAnimationFrame(this.loop.bind(this));
-        }
+        if (!this.frameId) this.frameId = requestAnimationFrame(() => this.loop());
         return instanceId;
     },
 
     stop: function(instanceId) {
         this.activeEffects = this.activeEffects.filter(e => e.id !== instanceId);
     },
+
+    stopBinding(name, effectId) {
+        this.activeEffects = this.activeEffects.filter(e => e.sourceEvent !== name || e.effectId !== effectId);
+    },
+
+    stopAll() {
+        if (this.frameId) {
+            cancelAnimationFrame(this.frameId);
+            this.activeEffects = [];
+            this.loop(); // 同步清空前景与背景画布
+        }
+        const previews = Object.values(this.effects).filter(effect => effect.previewInstanceId);
+        for (const effect of previews) effect.previewInstanceId = null;
+        if (previews.length) this.updateResList();
+        this.currentEvents = [];
+        this.refreshBindList();
+    },
     
     loop: function() {
         if(this.activeEffects.length === 0) {
-            this.isLooping = false;
+            this.frameId = null;
             // Clear both canvases
             const cvsF = document.getElementById('effect-canvas');
             if(cvsF) cvsF.getContext('2d').clearRect(0, 0, cvsF.width, cvsF.height);
@@ -908,12 +791,6 @@ window.effectSystem = {
         
         // --- DRAW FUNCTION ---
         const drawInstance = (ctx, instance, eff) => {
-            const img = eff.frames[instance.frameIndex];
-            if(!img) return;
-            
-            const w = img.width;
-            const h = img.height;
-            
             ctx.save();
             ctx.translate(cvsF.width/2, cvsF.height/2);
             ctx.scale(zoom, zoom);
@@ -943,12 +820,13 @@ window.effectSystem = {
             // ==================================
             
             ctx.scale(1, -1); 
-            ctx.drawImage(img, -w/2, -h + 20); 
+            drawEffectFrame(ctx, eff, instance.frameIndex);
             ctx.restore();
         };
 
         // Update & Render Loop
         const nextActiveEffects = [];
+        let previewCenter;
         
         // 1. 更新所有实例状态
         for(let i = 0; i < this.activeEffects.length; i++) {
@@ -956,34 +834,19 @@ window.effectSystem = {
             const eff = this.effects[instance.effectId];
             if(!eff) continue; 
             
-            // 【位置跟随逻辑】如果是预览模式，且有骨架，自动跟随骨架移动
             if (instance.isPreview && window.skeleton) {
-                // 使用包围盒 (Bounding Box) 计算视觉中心
-                // 这能解决动画移动了身体但 Root 骨骼留在原地的问题
-                try {
-                    // 兼容不同版本的 getBounds 签名
-                    // 3.8/4.x: getBounds(offset, size, tempVertices)
-                    const offset = { x: 0, y: 0 };
-                    const size = { x: 0, y: 0 };
-                    
-                    // 缓存顶点数组以避免每帧 GC
-                    if (!window._tempVerts) window._tempVerts = new Array(2048).fill(0);
-                    
-                    window.skeleton.getBounds(offset, size, window._tempVerts);
-                    
-                    // 计算中心点 + 骨架偏移
-                    instance.x = window.skeleton.x + offset.x + size.x / 2;
-                    instance.y = window.skeleton.y + offset.y + size.y / 2;
-                } catch(e) {
-                    // 回退方案：如果 getBounds 失败，跟随 Root
-                    const root = window.skeleton.bones[0];
-                    if(root) {
-                        instance.x = root.worldX;
-                        instance.y = root.worldY + 100;
-                    }
+                // getBounds 返回世界坐标，所有预览实例每帧只需计算一次。
+                if (!previewCenter) {
+                    const offset = new window.spine.Vector2();
+                    const size = new window.spine.Vector2();
+                    window.skeleton.getBounds(offset, size, this.previewVertices ??= []);
+                    previewCenter = size.x > 0 && size.y > 0
+                        ? { x: offset.x + size.x / 2, y: offset.y + size.y / 2 }
+                        : { x: window.skeleton.x, y: window.skeleton.y };
                 }
+                instance.x = previewCenter.x;
+                instance.y = previewCenter.y;
             }
-
             const dt = now - instance.lastTime;
             instance.lastTime = now;
             instance.accumTime += dt;
@@ -995,39 +858,24 @@ window.effectSystem = {
                 instance.accumTime %= frameDuration;
             }
             
-            if(instance.frameIndex < eff.frames.length) {
+            instance.currentLoop += Math.floor(instance.frameIndex / eff.frameCount);
+            instance.frameIndex %= eff.frameCount;
+            if (instance.maxLoop === -1 || instance.currentLoop < instance.maxLoop) {
                 nextActiveEffects.push(instance);
-            } else {
-                // 结束了一轮
-                instance.currentLoop++;
-                
-                // 检查是否无限循环 (-1) 或 达到指定次数
-                // 注意：currentLoop 是已播放次数，所以 >= maxLoop 时结束
-                const maxLoop = instance.maxLoop !== undefined ? instance.maxLoop : 1;
-                
-                if(maxLoop === -1 || instance.currentLoop < maxLoop) {
-                    instance.frameIndex = 0;
-                    nextActiveEffects.push(instance);
-                }
             }
         }
         
         this.activeEffects = nextActiveEffects;
 
-        // 2. 分组与排序
-        // Z < 0 : 背景层，值越小越靠后（画的时候先画小的）
-        // Z >= 0: 前景层，值越小越靠后
-        const backList = this.activeEffects.filter(e => e.zIndex < 0).sort((a,b) => a.zIndex - b.zIndex);
-        const frontList = this.activeEffects.filter(e => e.zIndex >= 0).sort((a,b) => a.zIndex - b.zIndex);
-
-        // 3. 绘制
-        if(ctxB) backList.forEach(inst => drawInstance(ctxB, inst, this.effects[inst.effectId]));
-        frontList.forEach(inst => drawInstance(ctxF, inst, this.effects[inst.effectId]));
-        
+        this.activeEffects.sort((a, b) => a.zIndex - b.zIndex);
+        for (const instance of this.activeEffects) {
+            const ctx = instance.zIndex < 0 ? ctxB : ctxF;
+            if (ctx) drawInstance(ctx, instance, this.effects[instance.effectId]);
+        }
         if(this.activeEffects.length > 0) {
-            requestAnimationFrame(this.loop.bind(this));
+            this.frameId = requestAnimationFrame(() => this.loop());
         } else {
-            this.isLooping = false;
+            this.frameId = null;
         }
     }
 };

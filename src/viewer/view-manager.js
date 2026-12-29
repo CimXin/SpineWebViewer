@@ -12,6 +12,7 @@ window.loadBgImage = function(input) {
             document.getElementById('bg-image-container').style.display = 'block';
             document.getElementById('bg-controls').style.display = 'flex';
             document.getElementById('bg-visible').checked = true; // 自动勾选显示
+            toggleBgVisibility(true);
             resetBgParams(); 
         }
         reader.readAsDataURL(input.files[0]);
@@ -118,14 +119,14 @@ window.updateCharacterFilter = function() {
     const canvas = document.getElementById('canvas');
     if (canvas) {
         // CSS 滤镜：Hue Rotate + Saturate + Brightness
-        canvas.style.filter = `hue-rotate(${h}deg) saturate(${s}%) brightness(${b}%)`;
+        canvas.style.filter = h === '0' && s === '100' && b === '100'
+            ? 'none' : `hue-rotate(${h}deg) saturate(${s}%) brightness(${b}%)`;
     }
 };
 
-window.updateSkeletonTint = function(hex) {
-    document.getElementById('skeleton-tint').value = hex;
-    // 同步 setSkeletonColor (为了兼容旧代码)
-    if (window.setSkeletonColor) window.setSkeletonColor(hex);
+window.applyViewerColors = function() {
+    updateCharacterFilter();
+    updateSkeletonTint(document.getElementById('skeleton-tint').value);
 };
 
 window.resetColorFilters = function() {
@@ -141,8 +142,8 @@ window.resetColorFilters = function() {
 // ==========================================
 // 角色染色逻辑
 // ==========================================
-window.setSkeletonColor = function(hex) {
-    document.getElementById('skeleton-color').value = hex;
+window.updateSkeletonTint = window.setSkeletonColor = function(hex) {
+    document.getElementById('skeleton-tint').value = hex;
     
     if (window.skeleton) {
         const r = parseInt(hex.slice(1, 3), 16) / 255;

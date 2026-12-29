@@ -157,7 +157,8 @@ function resolveRelatedSpineUrl(baseUrl, fileName) {
     var path = url.pathname;
     var dirPath = path.endsWith("/") ? path : path.slice(0, path.lastIndexOf("/") + 1);
     var resolved = new URL(rawName, url.origin + dirPath);
-    resolved.search = url.search;
+    // 清单里的链接可带自己的签名或版本号。无查询串时沿用入口参数。
+    if (!resolved.search) resolved.search = url.search;
     resolved.hash = "";
     return assertHttpUrl(resolved.href);
 }
@@ -627,12 +628,20 @@ async function fetchMissingPages(files, fetchImpl) {
     var text = decodeUtf8(atlas.bytes);
     var pages = window.atlasPageNames ? window.atlasPageNames(text) : [];
     if (!pages || !pages.length) return;
-    var have = {};
-    files.forEach(function (file) { have[file.name.toLowerCase()] = 1; });
+    var have = new Set(files.map(file => (file.relativePath || file.name).toLowerCase()));
+    var folder = (atlas.relativePath || "").replace(/[^/]+$/, "");
+    var leaves = new Map();
+    for (const page of pages) {
+        const leaf = leafName(page).toLowerCase();
+        leaves.set(leaf, (leaves.get(leaf) || 0) + 1);
+    }
     var missing = [];
     for (var i = 0; i < pages.length; i++) {
-        var pageLeaf = leafName(pages[i]).toLowerCase();
-        if (pageLeaf && !have[pageLeaf]) missing.push(pages[i]);
+        var path = window.atlasImagePath(folder, pages[i].split("?")[0]);
+        if (!path || have.has(path)) continue;
+        if (have.has(folder.toLowerCase() + leafName(path)) && leaves.get(leafName(path)) === 1) continue;
+        missing.push(pages[i]);
+        have.add(path);
     }
     if (!missing.length) return;
     if (!atlas.sourceUrl) throw remoteFail("incomplete", { url: atlas.name });
@@ -641,8 +650,8 @@ async function fetchMissingPages(files, fetchImpl) {
         var res = await pullRemote(pageUrl, fetchImpl);
         if (!res.ok) throw remoteFail("http", { url: pageUrl, status: res.status });
         var record = fileRecord(res, imageSuffix(res.buf, res.type, leafName(missing[p])), leafName(missing[p]));
+        if (/[\\/]/.test(missing[p])) record.relativePath = window.atlasImagePath(folder, missing[p].split("?")[0]);
         files.push(record);
-        have[record.name.toLowerCase()] = 1;
     }
 }
 
@@ -851,7 +860,8 @@ function clearRemoteSpineError() {
     if (window.paintRemoteSpineError) window.paintRemoteSpineError();
 }
 
-window.autoLoadSpineFromQuery = async function () {
+window.autoLoadSpineFromQuery = async function (generation = window.fileListGeneration) {
+    if (generation !== window.fileListGeneration) return false;
     var search = window.location && window.location.search ? window.location.search : "";
     var job = remoteJobFromQuery(parseViewerQuery(search));
     if (!job) return false;
@@ -859,11 +869,12 @@ window.autoLoadSpineFromQuery = async function () {
     try {
         if (window.log && window.t) window.log(window.t("remote.loading"), "remote.loading");
         var files = await collectRemoteSpineFiles(job);
+        if (generation !== window.fileListGeneration) return false;
         if (typeof window.handleFiles !== "function") throw remoteFail("incomplete", { url: job.spine || job.atlas || job.data || "" });
-        await window.handleFiles(files.map(toBrowserFile));
+        await window.handleFiles(files.map(toBrowserFile), [], { keepCurrent: true });
         return true;
     } catch (err) {
-        showRemoteSpineError(err);
+        if (generation === window.fileListGeneration) showRemoteSpineError(err);
         return false;
     }
 };

@@ -42,29 +42,43 @@ function imageFilesIn(files) {
     return out;
 }
 
-function matchAtlasPageFile(pageName, imageFiles) {
-    var leaf = fileLeaf(pageName);
-    if (!leaf) return null;
-    var images = imageFiles || [];
-    var i;
-    for (i = 0; i < images.length; i++) {
-        if (fileLeaf(images[i].name) === leaf) return images[i];
+// 从图集所在目录解析页名。拖入文件夹和 ZIP 均保留相对路径。
+function atlasImagePath(folder, name) {
+    const parts = [];
+    const path = (folder + "/" + name).replace(/\\/g, "/").toLowerCase();
+    for (const part of path.split("/")) {
+        if (!part || part === ".") continue;
+        if (part === "..") parts.pop();
+        else parts.push(part);
     }
-    var want = String(pageName || "").trim().replace(/\\/g, "/").toLowerCase();
-    for (i = 0; i < images.length; i++) {
-        var rel = String(images[i].webkitRelativePath || "").replace(/\\/g, "/").toLowerCase();
-        if (rel && (rel === want || rel.endsWith("/" + leaf))) return images[i];
-    }
-    return null;
+    return parts.join("/");
 }
 
 function pairAtlasPages(atlasText, files) {
     var images = imageFilesIn(files);
     var names = atlasPageNames(atlasText);
+    const atlas = files.find(f => /\.atlas(?:\.txt)?$/i.test(f.name));
+    const path = atlas?.webkitRelativePath || "";
+    const folder = path.substring(0, path.lastIndexOf("/"));
+    const byPath = new Map();
+    for (const image of images) {
+        byPath.set(atlasImagePath("", image.webkitRelativePath || image.name), image);
+    }
+    const leafCounts = new Map();
+    for (const page of names) {
+        const leaf = fileLeaf(page.split("?")[0]);
+        leafCounts.set(leaf, (leafCounts.get(leaf) || 0) + 1);
+    }
     var pairs = [];
     var i;
     for (i = 0; i < names.length; i++) {
-        var file = matchAtlasPageFile(names[i], images);
+        const name = names[i].split("?")[0];
+        let file = byPath.get(atlasImagePath(folder, name));
+        if (!file) {
+            // 单独选择的文件可能没有目录信息。禁止在同名的多个页间复用一张图。
+            const leaf = fileLeaf(name);
+            if (leafCounts.get(leaf) === 1) file = byPath.get(atlasImagePath(folder, leaf));
+        }
         if (!file && names.length === 1 && images.length) file = images[images.length - 1];
         pairs.push({ name: names[i], file: file || null });
     }
@@ -76,10 +90,12 @@ function pairAtlasPages(atlasText, files) {
 }
 
 function textureForAtlasPath(pages, textures, pagePath) {
-    var want = fileLeaf(pagePath);
+    // 运行时回传的页名来自图集本身，保留 ../ 前缀以区分父目录中的同名页。
+    const key = value => String(value).trim().replace(/\\/g, "/").toLowerCase();
+    const want = key(pagePath);
     var list = pages || [];
     for (var i = 0; i < list.length; i++) {
-        if (fileLeaf(list[i].name) === want) return textures[i];
+        if (key(list[i].name) === want) return textures[i];
     }
     return null;
 }
@@ -163,14 +179,20 @@ async function loadAtlasPageImages(files, atlasText) {
 
 function buildSpineAtlas(spineNs, gl, atlasText, pages, TextureCtor) {
     var textures = [];
-    for (var i = 0; i < pages.length; i++) {
-        textures.push(new TextureCtor(gl, pages[i].image));
+    try {
+        for (var i = 0; i < pages.length; i++) {
+            textures.push(new TextureCtor(gl, pages[i].image));
+        }
+        return {
+            pages: pages,
+            textures: textures,
+            atlas: makeSpineAtlas(spineNs, atlasText, pages, textures)
+        };
+    } catch (err) {
+        // 返回前发生错误时，调用方还拿不到已上传的纹理。
+        for (var texture of textures) texture.dispose();
+        throw err;
     }
-    return {
-        pages: pages,
-        textures: textures,
-        atlas: makeSpineAtlas(spineNs, atlasText, pages, textures)
-    };
 }
 
 function reportAtlasImageError(err) {
@@ -205,6 +227,8 @@ async function readAtlasPagesOrReport(files, atlasText, loadId) {
 }
 
 window.atlasPageNames = atlasPageNames;
+window.loadImageElement = loadImageElement;
+window.atlasImagePath = atlasImagePath;
 window.pairAtlasPages = pairAtlasPages;
 window.fileLeaf = fileLeaf;
 window.textureForAtlasPath = textureForAtlasPath;

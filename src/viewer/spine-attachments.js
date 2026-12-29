@@ -99,7 +99,9 @@ export function clear() {
 
 function identify(group) {
     const file = group.files[0];
-    return { name: file.name, size: file.size, modified: file.lastModified };
+    // 同一骨架可携带不同版本的图集或贴图。仅记录文件名和元数据，不写入本机目录。
+    const assets = group.files.slice(1).map(f => [f.name, f.size, f.lastModified]).sort();
+    return { name: file.name, size: file.size, modified: file.lastModified, assets };
 }
 
 function resolveGroup(label, file) {
@@ -114,6 +116,11 @@ function resolveGroup(label, file) {
     if (candidates.length === 1) return candidates[0];
     const exact = candidates.filter(g => g.files[0].size === file.size && g.files[0].lastModified === file.modified);
     if (exact.length === 1) return exact[0];
+    if (exact.length > 1 && Array.isArray(file.assets)) {
+        const saved = JSON.stringify(file.assets);
+        const matching = exact.filter(g => JSON.stringify(identify(g).assets) === saved);
+        if (matching.length === 1) return matching[0];
+    }
     if (candidates.includes(byName) && byName.identityName === label && label.includes("/")) return byName;
     return null;
 }

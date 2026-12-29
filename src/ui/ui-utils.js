@@ -1,24 +1,27 @@
 
 window.toggleGroup = function(header) {
-    header.parentElement.classList.toggle('open');
+    const group = header.parentElement;
+    const open = group.classList.toggle('open');
+    if (open && group.querySelector('#debug-stats-readout')) window.debugTools.paintStats();
 };
 
 // 收藏功能逻辑
+window.readFavorites = function() {
+    try {
+        const values = JSON.parse(window.viewerStorage.getItem('spine_favs'));
+        if (Array.isArray(values)) return new Set(values);
+    } catch { /* 损坏的收藏不应中断文件列表渲染 */ }
+    return new Set();
+};
+
 window.toggleFav = function(id, starEl, itemEl) {
-    let favs = JSON.parse(localStorage.getItem('spine_favs') || '[]');
-    const idx = favs.indexOf(id);
-    
-    if (idx === -1) {
-        favs.push(id);
-        starEl.classList.add('active');
-        itemEl.dataset.fav = "true";
-    } else {
-        favs.splice(idx, 1);
-        starEl.classList.remove('active');
-        itemEl.dataset.fav = "false";
-    }
-    
-    localStorage.setItem('spine_favs', JSON.stringify(favs));
+    const favs = window.readFavorites();
+    const selected = !favs.has(id);
+    if (selected) favs.add(id);
+    else favs.delete(id);
+    starEl.classList.toggle('active', selected);
+    itemEl.dataset.fav = String(selected);
+    window.viewerStorage.setItem('spine_favs', JSON.stringify([...favs]));
     
     // 如果当前处于“仅显示收藏”模式，需要刷新列表显隐
     if (window.currentFileTab === 'fav') {
@@ -51,11 +54,9 @@ window.switchSpineFile = function(index) {
     if (files === window.currentSpineFiles && window.spineAttachments?.hasItems()) return;
     loadSpineGroup(files);
     
-    const items = document.querySelectorAll('.file-item');
-    items.forEach(it => {
-        if(parseInt(it.dataset.index) === parseInt(index)) it.classList.add('active');
-        else it.classList.remove('active');
-    });
+    const list = document.getElementById('custom-file-list');
+    list.querySelector('.file-item.active')?.classList.remove('active');
+    list.children[index]?.classList.add('active');
 };
 
 // 搜索过滤逻辑
@@ -98,13 +99,13 @@ window.toggleFileView = function() {
         list.classList.remove('view-list');
         list.classList.add('view-grid');
         btn.innerText = "▦"; 
-        localStorage.setItem('spine_view_mode', 'grid');
+        window.viewerStorage.setItem('spine_view_mode', 'grid');
         if (window.loadVisibleThumbs) window.loadVisibleThumbs();
     } else {
         list.classList.remove('view-grid');
         list.classList.add('view-list');
         btn.innerText = "≣"; 
-        localStorage.setItem('spine_view_mode', 'list');
+        window.viewerStorage.setItem('spine_view_mode', 'list');
     }
 };
 

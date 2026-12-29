@@ -89,6 +89,11 @@
             "export.fail": "导出出错: {msg}",
             "export.running": "正在导出 {name}...",
             "export.noSkel": "无法获取骨架数据",
+            "export.noPicker": "当前页面无法选择保存目录。请使用 Chrome 或 Edge，通过本机启动脚本或 HTTPS 打开查看器。",
+            "export.noAnimation": "没有可导出的动作，请选择时长大于零的动作。",
+            "export.invalidSize": "导出尺寸无效或超出画布上限，请调整缩放比例。",
+            "export.interrupted": "骨架已切换，导出已中止。",
+            "export.encodeFailed": "无法编码当前帧。",
             "export.noWebCodecs": "当前浏览器不支持 WebCodecs API (请使用最新版 Chrome/Edge)",
             "export.codec": "视频编码器错误: {msg}",
             "anim.title": "🎬 动画",
@@ -271,6 +276,7 @@
             "sheet.cols": "列数:",
             "sheet.total": "总帧数:",
             "sheet.all": "默认全部",
+            "sheet.invalid": "行数、列数和帧数须为正整数。每格至少 1 像素，帧数不能超过格子总数。",
             "sheet.cancel": "取消",
             "sheet.confirm": "确认导入",
             "physics.reset": "💥 重置物理",
@@ -400,6 +406,11 @@
             "export.fail": "Export failed: {msg}",
             "export.running": "Exporting {name}...",
             "export.noSkel": "No skeleton data",
+            "export.noPicker": "Folder selection is unavailable. Open the viewer in Chrome or Edge using a local start script or HTTPS.",
+            "export.noAnimation": "Select an animation with a positive duration to export.",
+            "export.invalidSize": "Invalid output size or canvas limit exceeded. Adjust the export scale.",
+            "export.interrupted": "Export stopped because the skeleton changed.",
+            "export.encodeFailed": "Could not encode this frame.",
             "export.noWebCodecs": "This browser has no WebCodecs API (use a current Chrome or Edge)",
             "export.codec": "Video encoder error: {msg}",
             "anim.title": "🎬 Animation",
@@ -582,6 +593,7 @@
             "sheet.cols": "Columns:",
             "sheet.total": "Total frames:",
             "sheet.all": "All frames",
+            "sheet.invalid": "Use positive whole numbers. Each cell must be at least one pixel wide and tall. Frame count cannot exceed the number of cells.",
             "sheet.cancel": "Cancel",
             "sheet.confirm": "Import",
             "physics.reset": "💥 Reset physics",
@@ -695,8 +707,8 @@
             var input = document.getElementById("spine-file-search");
             window.filterSpineFiles(input ? input.value : "");
         }
-        if (window.refreshBoneTree) window.refreshBoneTree();
         if (window.debugTools && window.debugTools.refresh) window.debugTools.refresh();
+        else if (window.refreshBoneTree) window.refreshBoneTree();
         if (window.animDirector && window.animDirector.refresh) window.animDirector.refresh();
         if (window.effectSystem) {
             if (typeof window.effectSystem.updateResList === "function") window.effectSystem.updateResList();

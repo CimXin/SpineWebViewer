@@ -1,437 +1,360 @@
-// ==========================================
-// 序列帧/GIF/WebM 导出逻辑 (支持批量)
-// ==========================================
-export async function exportSequence(rootDirHandle, format) {
-    // UI Read
-    const prefix = document.getElementById('export-prefix').value || "anim";
-    const digits = parseInt(document.getElementById('export-digits').value);
-    const scaleInput = document.getElementById('export-scale');
-    const scale = scaleInput ? parseFloat(scaleInput.value) || 1.0 : 1.0;
-    const isBatch = document.getElementById('export-batch').checked;
+const FPS = 30;
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
-    // Setup Modal
-    const modal = document.getElementById('export-modal');
-    const fill = document.getElementById('export-progress-fill');
-    const status = document.getElementById('export-status');
-    const modalTitle = modal.querySelector('h2');
-    
-    // Global State Backup
-    const wasPlaying = window.animControl.isPlaying;
-    window.animControl.isPlaying = false;
-    window.animControl.isScrubbing = true; 
-    window.viewerConfig.isExporting = true;
-    
-    let originalBgColor = window.viewerConfig.bgColor.slice(); 
-    window.viewerConfig.bgColor[3] = 0.0; // Force Transparent
+function frameCount(duration) {
+    // 时间轴用 Float32 存秒数。消除半个尾数单位的舍入误差，避免 0.1 秒变成 4 帧。
+    const frames = duration * FPS;
+    return Math.max(1, Math.ceil(frames - frames * 2 ** -24));
+}
 
-    const originalUpdateUI = window.animControl.updateUI;
-    window.animControl.updateUI = function(){};
-    
-    const canvas = document.getElementById('canvas');
-    const originalWidth = canvas.width;
-    const originalHeight = canvas.height;
+function fileStem(name) {
+    const stem = name.normalize().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().replace(/[. ]+$/, "") || "anim";
+    return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem) ? "_" + stem : stem;
+}
 
-    // Determine animations list
-    let animations = [];
-    if (isBatch) {
-            // Export all animations
-            animations = window.skeleton.data.animations.map(a => a.name);
-    } else {
-            // Current animation only (null indicates "don't switch")
-            animations = [null]; 
-    }
+function uniqueName(name, used) {
+    const stem = fileStem(name);
+    let candidate = stem;
+    for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = stem + "_" + n;
+    used.add(candidate.toLowerCase());
+    return candidate;
+}
 
+async function writeOutput(directory, name, data) {
+    if (!data) throw new Error(window.t("export.encodeFailed"));
+    const handle = await directory.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
     try {
-        for(let i=0; i<animations.length; i++) {
-            const animName = animations[i];
-            let currentDirHandle = rootDirHandle;
-            let currentPrefix = prefix;
+        await writable.write(data);
+        await writable.close();
+    } catch (error) {
+        try { await writable.abort(); } catch { /* 流可能已关闭。 */ }
+        throw error;
+    }
+}
 
-            if (animName) {
-                status.innerText = window.t("export.progress", { i: i + 1, n: animations.length, name: animName });
-                
-                // Switch Animation
-                if (window.animationState) {
-                    window.animationState.setAnimation(0, animName, true);
-                    window.skeleton.setToSetupPose();
-                    window.skeleton.updateWorldTransform();
-                    
-                    // Update Duration
-                    const animObj = window.skeleton.data.animations.find(a => a.name === animName);
-                    if(animObj) window.animControl.duration = animObj.duration;
-                    else window.animControl.duration = 0; 
-                }
-                
-                // Naming / Folder Logic
-                if (format === 'png') {
-                    // Create Subfolder for sequence frames
-                        try {
-                        currentDirHandle = await rootDirHandle.getDirectoryHandle(animName, { create: true });
-                        currentPrefix = animName; 
-                    } catch(e) {
-                            console.warn("Folder creation failed, using root", e);
-                    }
-                } else {
-                    // Video/GIF prefix
-                    currentPrefix = `${prefix}_${animName}`;
-                }
-            }
+// 保留原轨道、队列、物理状态和事件监听。导出只共享骨架数据、皮肤和贴图。
+function createScene(model, animation) {
+    const { spine, animationState } = window;
+    const skeleton = new spine.Skeleton(model.data);
+    if (model.skin) skeleton.setSkin(model.skin);
+    skeleton.setToSetupPose();
+    skeleton.color.setFromColor(model.color);
+    for (const key of ["x", "y", "scaleX", "scaleY", "flipX", "flipY"]) {
+        if (key in model) skeleton[key] = model[key];
+    }
+    skeleton.updateWorldTransform(spine.Physics?.reset);
 
-            if (window.animControl.duration <= 0) {
-                    console.warn(`Skipping empty animation: ${animName}`);
-                    continue; 
-            }
+    const state = new spine.AnimationState(animationState.data);
+    state.setAnimationWith(0, animation, false);
+    // 叠加轨道和预览拖动时间轴时一样，保持当前时间和权重。
+    animationState.tracks.forEach((track, index) => {
+        if (!index || !track?.animation) return;
+        const extra = state.setAnimationWith(index, track.animation, track.loop);
+        extra.trackTime = track.trackTime;
+        extra.alpha = track.alpha;
+    });
+    return { skeleton, state };
+}
 
-            // Call Core Export
-            await runExportCore(currentDirHandle, currentPrefix);
+function exportCamera() {
+    // 4.0/4.1 的 OrthoCamera.zoom 是放大倍率的倒数。
+    const camera = window.spineInstance.renderer?.camera;
+    if (camera) {
+        const { x, y } = camera.position;
+        const { zoom, viewportWidth, viewportHeight } = camera;
+        function set(cx, cy, z, width, height) {
+            camera.position.x = cx;
+            camera.position.y = cy;
+            camera.zoom = z;
+            camera.viewportWidth = width;
+            camera.viewportHeight = height;
+            camera.update();
         }
-        
-        status.innerText = window.t("export.done");
-        setTimeout(() => modal.style.display = 'none', 1000);
+        return {
+            frame: (x, y, scale, w, h) => set(x, y, 1 / scale, w, h),
+            restore: () => set(x, y, zoom, viewportWidth, viewportHeight),
+        };
+    }
+    // 使用当前运行时识别相机，避免读到上一个版本遗留的全局变量。
+    if (window.spine.Physics) {
+        const camera = window.cam42;
+        const saved = { ...camera };
+        return {
+            frame: (x, y, zoom) => Object.assign(camera, { x, y, zoom }),
+            restore: () => Object.assign(camera, saved),
+        };
+    }
+    const { camX, camY, camZoom } = window;
+    return {
+        frame: (camX, camY, camZoom) => Object.assign(window, { camX, camY, camZoom }),
+        restore: () => Object.assign(window, { camX, camY, camZoom }),
+    };
+}
 
-    } catch(e) {
-        alert(window.t("export.fail", { msg: e }));
-        console.error(e);
-        modal.style.display = 'none';
-    } finally {
-        // Restore Global State
-        if(originalBgColor) window.viewerConfig.bgColor = originalBgColor;
-        window.viewerConfig.isExporting = false; 
-        window.animControl.isScrubbing = false;
-        window.animControl.targetTime = -1;
-        window.animControl.updateUI = originalUpdateUI; 
-        
-        canvas.width = originalWidth;
-        canvas.height = originalHeight;
-        
-        // Restore Camera
-        if(typeof window.camX !== 'undefined') { 
-            window.camX = 0; window.camY = 0; window.camZoom = 1.0; 
+// 预扫描只计算姿势和包围盒，不必等待屏幕刷新或读取 WebGL 位图。
+async function measure(scene, count, progress, checkActive) {
+    const { skeleton } = scene;
+    const offset = new window.spine.Vector2();
+    const size = new window.spine.Vector2();
+    const vertices = [];
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+    let lastYield = performance.now();
+    for (let i = 0; i < count; i++) {
+        if (i && window.spine.Physics) skeleton.update(1 / FPS);
+        window.animControl.targetTime = i / FPS;
+        window.animControl.applyFrame(skeleton, scene.state, 0);
+        skeleton.getBounds(offset, size, vertices);
+        if (size.x > 0 && size.y > 0) {
+            left = Math.min(left, offset.x);
+            bottom = Math.min(bottom, offset.y);
+            right = Math.max(right, offset.x + size.x);
+            top = Math.max(top, offset.y + size.y);
         }
-        else if(window.renderer && window.renderer.camera) { 
-            window.renderer.camera.position.x = 0;
-            window.renderer.camera.position.y = 0;
-            window.renderer.camera.zoom = 1.0;
-            window.renderer.camera.viewportWidth = originalWidth;
-            window.renderer.camera.viewportHeight = originalHeight;
-            window.renderer.camera.update();
+        if (performance.now() - lastYield > 16) {
+            progress(30 * (i + 1) / count);
+            await nextFrame();
+            checkActive();
+            lastYield = performance.now();
         }
-        else if(window.cam42) {
-                window.cam42.x = 0;
-                window.cam42.y = -200;
-                window.cam42.zoom = 1.0;
-                if(window.skeleton && window.spine && window.spine.Physics) {
-                    window.skeleton.updateWorldTransform(window.spine.Physics.reset);
-                }
-        }
+    }
+    if (left === Infinity) return { x: 0, y: 100, width: 200, height: 200 };
+    return { x: (left + right) / 2, y: (bottom + top) / 2, width: right - left + 20, height: top - bottom + 20 };
+}
 
-        // 【解锁 Canvas 尺寸】
-        delete canvas.width; 
-        delete canvas.height;
-        canvas.width = originalWidth;
-        canvas.height = originalHeight;
+export async function exportSequence(rootDirHandle, format) {
+    const { skeleton, animControl: ctrl, viewerConfig: config, spineInstance } = window;
+    if (config.isExporting) return;
+    const prefix = fileStem(document.getElementById("export-prefix").value);
+    const digits = Number(document.getElementById("export-digits").value);
+    const scale = Number(document.getElementById("export-scale").value);
+    if (!(scale >= 0.1 && scale <= 5)) throw new Error(window.t("export.invalidSize"));
+    const batch = document.getElementById("export-batch").checked;
+    const selected = batch ? skeleton.data.animations : [window.animationState.tracks[0]?.animation];
+    const animations = selected.filter(a => a && a.duration > 0 && Number.isFinite(a.duration));
+    if (!animations.length) throw new Error(window.t("export.noAnimation"));
 
-        if(wasPlaying) window.animControl.togglePlay();
-        if(window.requestAnimationFrame) requestAnimationFrame(() => {});
+    const canvas = document.getElementById("canvas");
+    const { width, height } = canvas;
+    const camera = exportCamera();
+    const modal = document.getElementById("export-modal");
+    const title = modal.querySelector("h2");
+    const fill = document.getElementById("export-progress-fill");
+    const status = document.getElementById("export-status");
+    const progress = percent => {
+        if (window.spineInstance === spineInstance) fill.style.width = percent + "%";
+    };
+    const used = new Set();
+    const { isScrubbing, targetTime } = ctrl;
+    const gl = spineInstance.gl;
+    const limit = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    function checkActive() {
+        if (window.skeleton !== skeleton || window.spineInstance !== spineInstance) {
+            throw new Error(window.t("export.interrupted"));
+        }
+        if (gl.isContextLost()) throw new Error(window.t("export.encodeFailed"));
     }
 
-    // Inner function to capture variables
-    async function runExportCore(targetDirHandle, filePrefix) {
-        const fps = 30; 
-        const duration = window.animControl.duration;
-        const totalFrames = Math.ceil(duration * fps);
-        
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        
-        // Phase 1: Bounds
-        for(let i=0; i<totalFrames; i++) {
-            window.animControl.targetTime = i / fps;
-            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-            
-            if(window.skeleton.getBounds) {
-                let offset = { x:0, y:0, set: function(x,y){this.x=x; this.y=y;} };
-                let size = { x:0, y:0, set: function(x,y){this.x=x; this.y=y;} };
-                window.skeleton.getBounds(offset, size, []); 
-                if(size.x > 0 && size.y > 0) {
-                    minX = Math.min(minX, offset.x);
-                    minY = Math.min(minY, offset.y);
-                    maxX = Math.max(maxX, offset.x + size.x);
-                    maxY = Math.max(maxY, offset.y + size.y);
-                }
+    config.isExporting = true;
+    Object.assign(ctrl, { isScrubbing: true, targetTime: 0 });
+    try {
+        for (const [index, animation] of animations.entries()) {
+            checkActive();
+            const name = uniqueName(animation.name, used);
+            const filePrefix = !batch ? prefix : format === "png" ? name : prefix + "_" + name;
+            const count = frameCount(animation.duration);
+            title.textContent = window.t("export.running", { name: filePrefix });
+            status.textContent = window.t("export.progress", { i: index + 1, n: animations.length, name: animation.name });
+            progress(0);
+            config.exportScene = createScene(skeleton, animation);
+            const bounds = await measure(config.exportScene, count, progress, checkActive);
+            checkActive();
+            const w = Math.ceil(bounds.width * scale / 2) * 2;
+            const h = Math.ceil(bounds.height * scale / 2) * 2;
+            if (!(w > 0 && h > 0 && w <= limit[0] && h <= limit[1])) {
+                throw new Error(window.t("export.invalidSize"));
             }
-            fill.style.width = (i / totalFrames * 30) + '%'; 
-        }
-        
-        const padding = 10;
-        minX -= padding; minY -= padding;
-        maxX += padding; maxY += padding;
-        
-        // If invalid bounds, fallback or skip
-        if(minX === Infinity) { minX = -100; maxX = 100; minY = 0; maxY = 200; }
-        
-        const baseW = maxX - minX;
-        const baseH = maxY - minY;
-        let targetW = Math.ceil(baseW * scale);
-        let targetH = Math.ceil(baseH * scale);
-        
-        if(targetW <= 0 || targetH <= 0) throw "Invalid bounds";
+            // 适配器导出时跳过舞台尺寸同步，批次中每个动作各自设置尺寸。
+            canvas.width = w;
+            canvas.height = h;
+            if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) {
+                throw new Error(window.t("export.invalidSize"));
+            }
+            camera.frame(bounds.x, bounds.y, scale, w, h);
 
-        // 【关键修复】WebCodecs (VP9/VP8) 通常要求视频尺寸为偶数
-        // 如果是奇数，可能会导致 InvalidStateError 或编码失败
-        if (targetW % 2 !== 0) targetW++;
-        if (targetH % 2 !== 0) targetH++;
-
-        canvas.width = targetW;
-        canvas.height = targetH;
-
-        // 【超级防抖】锁定 Canvas 尺寸，禁止任何外部脚本(包括Spine运行库)在导出期间重置它
-        // 这能彻底解决 "Closed Codec" 错误
-        const lockProp = (prop) => {
-            const desc = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, prop);
-            Object.defineProperty(canvas, prop, {
-                configurable: true,
-                get: function() { return desc.get.call(this); },
-                set: function(v) {
-                    if(window.viewerConfig.isExporting) return; // 拦截修改
-                    desc.set.call(this, v);
-                }
-            });
-        };
-        lockProp('width');
-        lockProp('height');
-        
-        const centerX = minX + baseW/2;
-        const centerY = minY + baseH/2;
-
-        // Update Camera (Logic from original)
-        if(typeof window.camX !== 'undefined') { 
-            window.camX = centerX; window.camY = centerY; window.camZoom = scale; 
-        }
-        else if(window.renderer && window.renderer.camera) { 
-            window.renderer.camera.position.x = centerX;
-            window.renderer.camera.position.y = centerY;
-            window.renderer.camera.zoom = scale; 
-            window.renderer.camera.viewportWidth = targetW;
-            window.renderer.camera.viewportHeight = targetH;
-            window.renderer.camera.update();
-        }
-        else if(window.cam42) { 
-                window.cam42.x = centerX; window.cam42.y = centerY; window.cam42.zoom = scale; 
-                if(window.skeleton && window.spine && window.spine.Physics) window.skeleton.updateWorldTransform(window.spine.Physics.reset);
-        }
-
-        modalTitle.innerText = window.t("export.running", { name: filePrefix });
-
-        // Phase 2: Render
-        if (format === 'gif') {
-                
-                const transparentKey = 0xFF00FF; 
-                const gif = new GIF({
-                workers: 4,
-                quality: 10,
-                width: targetW,
-                height: targetH,
-                workerScript: (window.__ASSET_BASE__ || "/") + "vendor/gif/gif.worker.js",
-                transparent: transparentKey
-            });
-
-            const fileName = `${filePrefix}.gif`;
-            let fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
-            
-            const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-            const pixels = new Uint8Array(targetW * targetH * 4);
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = targetW;
-            tempCanvas.height = targetH;
-            const tempCtx = tempCanvas.getContext('2d');
-            const outputImgData = tempCtx.createImageData(targetW, targetH);
-            
-            const bayerThresholdMap = [
-                [  0, 48, 12, 60,  3, 51, 15, 63 ],
-                [ 32, 16, 44, 28, 35, 19, 47, 31 ],
-                [  8, 56,  4, 52, 11, 59,  7, 55 ],
-                [ 40, 24, 36, 20, 43, 27, 39, 23 ],
-                [  2, 50, 14, 62,  1, 49, 13, 61 ],
-                [ 34, 18, 46, 30, 33, 17, 45, 29 ],
-                [ 10, 58,  6, 54,  9, 57,  5, 53 ],
-                [ 42, 26, 38, 22, 41, 25, 37, 21 ]
-            ];
-
-            for(let i=0; i<totalFrames; i++) {
-                window.animControl.targetTime = i / fps;
-                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                
-                gl.readPixels(0, 0, targetW, targetH, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-                const outData = outputImgData.data;
-
-                for (let y = 0; y < targetH; y++) {
-                    const srcY = targetH - 1 - y;
-                    for (let x = 0; x < targetW; x++) {
-                        const srcIdx = (srcY * targetW + x) * 4;
-                        const dstIdx = (y * targetW + x) * 4;
-                        const r = pixels[srcIdx];
-                        const g = pixels[srcIdx + 1];
-                        const b = pixels[srcIdx + 2];
-                        const a = pixels[srcIdx + 3];
-                        const intensity = Math.max(a, r, g, b);
-                        const mapValue = bayerThresholdMap[y % 8][x % 8];
-                        const threshold = (mapValue + 0.5) * 4; 
-
-                        if (intensity < threshold) {
-                            outData[dstIdx] = 255; outData[dstIdx + 1] = 0; outData[dstIdx + 2] = 255; outData[dstIdx + 3] = 255; 
-                        } else {
-                            let normFactor = 255 / (intensity || 1); 
-                            outData[dstIdx] = Math.min(255, Math.floor(r * normFactor));
-                            outData[dstIdx + 1] = Math.min(255, Math.floor(g * normFactor));
-                            outData[dstIdx + 2] = Math.min(255, Math.floor(b * normFactor));
-                            outData[dstIdx + 3] = 255; 
-                        }
-                    }
-                }
-                tempCtx.putImageData(outputImgData, 0, 0);
-                gif.addFrame(tempCtx, {copy: true, delay: 1000/fps});
-                fill.style.width = (30 + i / totalFrames * 40) + '%';
+            // 用新的物理状态从首帧开始。适配器在导出时逐帧绘制，忽略预览帧率。
+            const scene = createScene(skeleton, animation);
+            config.exportScene = scene;
+            ctrl.targetTime = 0;
+            async function render(i) {
+                checkActive();
+                if (i && window.spine.Physics) scene.skeleton.update(1 / FPS);
+                ctrl.targetTime = i / FPS;
+                await nextFrame();
+                checkActive();
+                progress(30 + (i + 1) / count * (format === "gif" ? 40 : 70));
             }
 
-            await new Promise((resolve, reject) => {
-                gif.on('finished', async function(blob) {
-                    try {
-                        const writable = await fileHandle.createWritable();
-                        await writable.write(blob);
-                        await writable.close();
-                        resolve();
-                    } catch(err) { reject(err); }
-                });
-                gif.render();
-            });
-
-        } else if (format === 'webm-v9-pro') {
-            // ==========================================
-            // WebM-Muxer (Local Implementation)
-            // ==========================================
-            const fileName = `${filePrefix}.webm`;
-            let fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
-            
-            // 使用 WebCodecs VideoEncoder + 内嵌 WebM Muxer
-            if (!('VideoEncoder' in window)) {
-                alert(window.t("export.noWebCodecs"));
-                return;
+            if (format === "png") {
+                // 创建失败必须中止，回退到根目录会让多段动画写入同一文件。
+                const directory = batch ? await rootDirHandle.getDirectoryHandle(name, { create: true }) : rootDirHandle;
+                for (let i = 0; i < count; i++) {
+                    await render(i);
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+                    checkActive();
+                    await writeOutput(directory, filePrefix + "_" + String(i).padStart(digits, "0") + ".png", blob);
+                }
+            } else {
+                const gif = format === "gif";
+                const data = gif
+                    ? await encodeGif(gl, w, h, count, render, progress)
+                    : await encodeWebM(canvas, format, count, render);
+                checkActive();
+                await writeOutput(rootDirHandle, filePrefix + (gif ? ".gif" : ".webm"), data);
             }
+        }
+        checkActive();
+        progress(100);
+        status.textContent = window.t("export.done");
+        setTimeout(() => {
+            if (!config.isExporting) modal.style.display = "none";
+        }, 1000);
+    } finally {
+        // 切换骨架时加载器会解除导出状态。旧的异步任务不能清掉新任务。
+        if (window.skeleton === skeleton && window.spineInstance === spineInstance) {
+            config.exportScene = null;
+            config.isExporting = false;
+            Object.assign(ctrl, { isScrubbing, targetTime });
+            canvas.width = width;
+            canvas.height = height;
+            camera.restore();
+        }
+    }
+}
 
-            const { WebMMuxer } = await import("./webm-muxer.js");
-            const muxer = new WebMMuxer({
-                target: 'buffer',
-                video: {
-                    codec: 'V_VP9',
-                    width: targetW,
-                    height: targetH,
-                    frameRate: fps,
-                    alpha: true // 关键：开启 Alpha
-                }
+const bayer = [
+    [ 0, 48, 12, 60,  3, 51, 15, 63 ],
+    [32, 16, 44, 28, 35, 19, 47, 31 ],
+    [ 8, 56,  4, 52, 11, 59,  7, 55 ],
+    [40, 24, 36, 20, 43, 27, 39, 23 ],
+    [ 2, 50, 14, 62,  1, 49, 13, 61 ],
+    [34, 18, 46, 30, 33, 17, 45, 29 ],
+    [10, 58,  6, 54,  9, 57,  5, 53 ],
+    [42, 26, 38, 22, 41, 25, 37, 21 ],
+];
+
+// gif.js 保存 ImageData 引用。每帧直接填充独立缓冲区，免去 2D 画布写入及读回。
+function gifFrame(pixels, width, height) {
+    const image = new ImageData(width, height);
+    const out = image.data;
+    let dst = 0;
+    for (let y = 0; y < height; y++) {
+        let src = (height - 1 - y) * width * 4;
+        for (let x = 0; x < width; x++, src += 4, dst += 4) {
+            const r = pixels[src], g = pixels[src + 1], b = pixels[src + 2];
+            const intensity = Math.max(pixels[src + 3], r, g, b);
+            if (intensity < (bayer[y % 8][x % 8] + 0.5) * 4) {
+                out[dst] = 255;
+                out[dst + 2] = 255;
+            } else {
+                const factor = 255 / intensity;
+                out[dst] = Math.floor(r * factor);
+                out[dst + 1] = Math.floor(g * factor);
+                out[dst + 2] = Math.floor(b * factor);
+            }
+            out[dst + 3] = 255;
+        }
+    }
+    return image;
+}
+
+async function encodeGif(gl, width, height, count, render, progress) {
+    const gif = new window.GIF({
+        workers: 4, quality: 10, width, height,
+        workerScript: (window.__ASSET_BASE__ || "/") + "vendor/gif/gif.worker.js",
+        transparent: 0xff00ff,
+    });
+    const pixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < count; i++) {
+        await render(i);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        // GIF 时长精度为 10 ms，按累计时间取整避免 30 帧变成 900 ms。
+        const ticks = Math.round((i + 1) * 100 / FPS) - Math.round(i * 100 / FPS);
+        gif.addFrame(gifFrame(pixels, width, height), { delay: ticks * 10 });
+    }
+    // gif.js 0.2.0 不转发 worker 加载错误，完成后也不会终止空闲 worker。
+    try {
+        return await new Promise((resolve, reject) => {
+            gif.on("finished", resolve);
+            gif.on("progress", value => progress(70 + value * 30));
+            gif.render();
+            for (const worker of gif.activeWorkers) {
+                worker.onerror = worker.onmessageerror = () => reject(new Error(window.t("export.encodeFailed")));
+            }
+        });
+    } finally {
+        for (const worker of [...gif.activeWorkers, ...gif.freeWorkers]) worker.terminate();
+    }
+}
+
+async function encodeWebM(canvas, format, count, render) {
+    if (format === "webm-v9-pro") {
+        if (!window.VideoEncoder) throw new Error(window.t("export.noWebCodecs"));
+        const { WebMMuxer } = await import("./webm-muxer.js");
+        const { width, height } = canvas;
+        const muxer = new WebMMuxer({ video: { codec: "V_VP9", width, height, frameRate: FPS, alpha: true } });
+        let failure;
+        const encoder = new VideoEncoder({
+            output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+            error: error => { failure = error; },
+        });
+        try {
+            encoder.configure({
+                codec: "vp09.00.50.08", width, height, bitrate: 8000000,
+                alpha: "keep", hardwareAcceleration: "prefer-software",
             });
-
-            const videoEncoder = new VideoEncoder({
-                output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-                error: (e) => {
-                    console.error(e);
-                    alert(window.t("export.codec", { msg: e.message }));
-                }
-            });
-
-            videoEncoder.configure({
-                codec: 'vp09.00.50.08', // VP9, Level 5.0
-                width: targetW,
-                height: targetH,
-                bitrate: 8000000,
-                alpha: 'keep', // 关键：保留 Alpha
-                hardwareAcceleration: 'prefer-software' // 关键修复：强制使用软件编码器以支持 Alpha 通道
-            });
-
-            for(let i=0; i<totalFrames; i++) {
-                // 如果编码器已关闭（例如初始化失败），提前退出循环，防止 InvalidStateError
-                if (videoEncoder.state === "closed") break;
-
-                window.animControl.targetTime = i / fps;
-                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                
-                // 时间戳必须是整数微秒
-                const timestamp = Math.round(i * (1000000 / fps));
-                const frame = new VideoFrame(canvas, { timestamp: timestamp, alpha: 'keep' });
-                
+            for (let i = 0; i < count; i++) {
+                await render(i);
+                if (failure) throw failure;
+                const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), alpha: "keep" });
                 try {
-                    videoEncoder.encode(frame, { keyFrame: i % 30 === 0 });
-                } catch(e) {
-                    console.error("Frame Encode Error:", e);
+                    encoder.encode(frame, { keyFrame: i % FPS === 0 });
+                } finally {
                     frame.close();
-                    break;
                 }
-                frame.close();
-                
-                fill.style.width = (30 + i / totalFrames * 60) + '%';
             }
-
-            await videoEncoder.flush();
-            const buffer = muxer.finalize();
-            
-            const writable = await fileHandle.createWritable();
-            await writable.write(buffer);
-            await writable.close();
-
-        } else if (format.startsWith('webm')) {
-                // WebM Logic
-                const fileName = `${filePrefix}.webm`;
-                let fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
-                
-                const stream = canvas.captureStream(fps);
-                const recorder = new MediaRecorder(stream, { 
-                mimeType: 'video/webm; codecs=vp8', 
-                videoBitsPerSecond: 5000000 
-            });
-            
-            const chunks = [];
-            recorder.ondataavailable = e => chunks.push(e.data);
-            
-            const recPromise = new Promise((resolve, reject) => {
-                recorder.onstop = async () => {
-                    const blob = new Blob(chunks, {type: 'video/webm'});
-                    try {
-                        const writable = await fileHandle.createWritable();
-                        await writable.write(blob);
-                        await writable.close();
-                        resolve();
-                    } catch(err) { reject(err); }
-                };
-            });
-            
-            recorder.start();
-            const frameDuration = 1000 / fps;
-            const recordStartTime = performance.now();
-            
-            for(let i=0; i<totalFrames; i++) {
-                    window.animControl.targetTime = i / fps;
-                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                    const targetEndTime = recordStartTime + (i + 1) * frameDuration;
-                    const delay = targetEndTime - performance.now();
-                    if (delay > 0) await new Promise(r => setTimeout(r, delay));
-                    fill.style.width = (30 + i / totalFrames * 60) + '%';
-            }
-            recorder.stop();
-            await recPromise;
-
-        } else {
-            // PNG
-            for(let i=0; i<totalFrames; i++) {
-                window.animControl.targetTime = i / fps;
-                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-                const numStr = String(i).padStart(digits, '0');
-                const fileName = `${filePrefix}_${numStr}.png`;
-                const fileHandle = await targetDirHandle.getFileHandle(fileName, { create: true });
-                const writable = await fileHandle.createWritable();
-                await writable.write(blob);
-                await writable.close();
-                fill.style.width = (30 + i / totalFrames * 70) + '%';
-            }
+            await encoder.flush();
+            return muxer.finalize();
+        } finally {
+            if (encoder.state !== "closed") encoder.close();
         }
+    }
+
+    const stream = canvas.captureStream(FPS);
+    let recorder;
+    try {
+        recorder = new MediaRecorder(stream, {
+            mimeType: "video/webm; codecs=vp8", videoBitsPerSecond: 5000000,
+        });
+        const chunks = [];
+        let failure;
+        const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+        recorder.onerror = event => { failure = event.error || new Error(window.t("export.encodeFailed")); };
+        recorder.ondataavailable = event => chunks.push(event.data);
+        recorder.start();
+        const start = performance.now();
+        for (let i = 0; i < count; i++) {
+            await render(i);
+            if (failure) throw failure;
+            const delay = start + (i + 1) * 1000 / FPS - performance.now();
+            if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        recorder.stop();
+        await stopped;
+        if (failure) throw failure;
+        return new Blob(chunks, { type: "video/webm" });
+    } finally {
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+        for (const track of stream.getTracks()) track.stop();
     }
 }

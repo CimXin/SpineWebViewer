@@ -5,7 +5,7 @@
 - 中文：本文件（README.md）
 - English: [README.en.md](./README.en.md)
 
-本地预览 Spine 动画的静态网页查看器。界面是黑白扁平的 TypeSafe 风格。播放逻辑改编自 Spine 播放器 3.0：打开文件夹、骨架列表（搜索 / 收藏）、播放与拖动时间轴、逐帧前进 / 后退、镜头平移缩放、皮肤混搭、多轨道、骨骼调试、事件、序列帧特效绑定、背景参考图、调色，以及 PNG 序列帧 / GIF / WebM 导出。页面左下角可在中文和 English 之间切换，默认中文。
+本地预览 Spine 动画的静态网页查看器。界面是黑白扁平的 TypeSafe 风格。播放逻辑改编自 Spine 播放器 3.0：打开文件夹、骨架列表（搜索 / 收藏）、播放与拖动时间轴、逐帧前进 / 后退、镜头平移缩放、皮肤混搭、多轨道、骨骼调试、事件、序列帧特效绑定、背景参考图、调色，以及 PNG 序列帧 / GIF 导出。页面左下角可在中文和 English 之间切换，默认中文。
 
 运行时不是把旧压缩包里的 `spine-webgl-*.js` 原样塞进仓库，而是按版本从 Esoteric Software 的官方发布拉取。版本适配器（`public/runtime/logic/`）仍沿用参考播放器里针对各版本 WebGL API 的加载与渲染代码。
 
@@ -29,7 +29,7 @@
 
 <https://cimxin.github.io/SpineWebViewer/>
 
-推送到 `main` 后，GitHub Actions（`.github/workflows/pages.yml`）会执行 `npm ci` 和 `npm run build`，把 `dist/` 部署到 GitHub Pages。这次构建的 Vite `base` 是 `/SpineWebViewer/`，脚本、样式和 Spine 运行时都从该子路径加载。本机的 `npm run build` 和发布压缩包不设置 `PAGES_BASE`，仍然使用相对路径 `./`，解压到任意目录后用启动脚本打开即可。
+推送到 `main` 后，GitHub Actions（`.github/workflows/pages.yml`）会执行 `npm ci`、`npm test` 和 `npm run build`，把 `dist/` 部署到 GitHub Pages。这次构建的 Vite `base` 是 `/SpineWebViewer/`，脚本、样式和 Spine 运行时都从该子路径加载。本机的 `npm run build` 和发布压缩包不设置 `PAGES_BASE`，仍然使用相对路径 `./`，解压到任意目录后用启动脚本打开即可。
 
 如果部署成功但站点打不开，打开仓库 **Settings → Pages → Build and deployment**，把 **Source** 选成 **GitHub Actions**。
 
@@ -37,10 +37,10 @@
 
 发布包：<https://github.com/CimXin/SpineWebViewer/releases/download/v1.0.15/SpineWebViewer-v1.0.15.zip>
 
-当前 GitHub Release 压缩包是 v1.0.15，和这份说明里的查看器一致（TypeSafe 界面、中英文切换、逐帧、原点坐标轴图标、调试叠加层、性能统计和动画时间轴）。
+上面的链接指向 v1.0.15。要使用当前源码中的后续修复，请按下方命令在本地打包。
 
 1. 下载 `SpineWebViewer-v1.0.15.zip` 并解压。
-2. 不要直接双击 `index.html`。Chrome 等浏览器会拦截 `file://` 下的模块脚本，导出功能也只允许在 localhost 里选择保存目录。
+2. 请使用启动脚本通过 localhost 打开。直接双击 `index.html` 会走 `file://`，浏览器可能阻止加载模块和选择导出目录。
 3. 用解压目录里的启动脚本打开（脚本会在本机起一个页面并自动打开浏览器）：
    - Windows：双击 `Start-Windows.bat`。有 Python 就用 Python；没有则用系统自带的 PowerShell，不用再安装 Node。
    - macOS：双击 `Start-Mac.command`（若被拦截，右键该文件再选“打开”）。
@@ -73,7 +73,9 @@ npm run dev
 
 浏览器打开终端里给出的地址（默认 `http://localhost:5173`）。
 
-生产构建：
+运行 `npm test` 可检查导入、版本切换、播放、挂件、调试和导出。[审查报告](./docs/project-review.md) 另有浏览器实测记录。
+
+运行以下命令构建生产版本。
 
 ```bash
 npm run build
@@ -97,8 +99,8 @@ npx serve dist
 3. 每一套至少要有：
    - 骨架数据：`.json` / `.json.txt`，或 `.skel` / `.skel.bytes`
    - 图集：`.atlas` 或 `.atlas.txt`
-   - 贴图：`.png` / `.jpg` / `.webp`
-4. 再次添加不会清掉已经在列表里的骨架。路径、文件名、大小和修改时间都相同的条目会跳过。左侧 **清空列表** 用来全部移除。
+   - 贴图支持 `.png`、`.jpg`、`.jpeg` 和 `.webp`
+4. 追加时按骨架、图集和贴图的路径、大小及修改时间去重。只更新贴图也能追加新版本。遇到 `a/page.png` 和 `b/page.png` 这样的同名页，请打开整个文件夹以保留相对路径。**清空列表** 会释放当前舞台并重置搜索及筛选，收藏记录保留。
 5. 列表可以搜索，点星标收藏。点某一项开始预览。
 6. 版本会从 JSON 的 `skeleton.spine` 或二进制文件头里自动判断。右下角也可以手动指定 3.6、3.7、3.8、4.0、4.1、4.2。
 
@@ -106,7 +108,7 @@ npx serve dist
 
 语言：页面左下角是 **中文 | EN**。第一次打开为中文。选择写在浏览器 `localStorage`（键名 `spine-viewer-lang`），刷新后保留。浏览器标签在中文下是「Spine查看器」，英文下是 “Spine Viewer”。
 
-导出 PNG 序列帧或 GIF 时，浏览器会要求选择一个保存目录（File System Access API）。导出过程中保持这个标签页在前台。
+PNG 序列帧与 GIF 固定按 30 FPS 导出，预览帧率可独立调整。选择目录后请保持标签页在前台。批量导出会为每段动作单独取景，替换文件名中不支持的字符，同批重名时追加 `_2` 等序号。若需保留上次导出的同名文件，请选择新目录。
 
 ## 在骨骼上挂载 Spine
 
@@ -116,7 +118,7 @@ npx serve dist
 3. 点骨骼下的挂件名称重新编辑。可单独隐藏或显示，点 **×** 移除。
 4. 切换主骨架、重新加载或清空列表前，点搜索栏旁的下载图标保存 `.attachments.json`。配置只记录挂载关系和参数。恢复时先加载原资源并选中主骨架，再点上传图标导入配置。成功导入会替换当前挂件。
 
-主骨架和挂件须使用相同的 Spine 主、次版本，例如同为 3.8.x。3.6 和 3.7 仅支持 JSON。挂件仅用于预览，PNG、GIF 和 WebM 仍只导出主体。
+主骨架和挂件须使用相同的 Spine 主、次版本，例如同为 3.8.x。3.6 和 3.7 仅支持 JSON。挂件仅用于预览，PNG 和 GIF 只导出主体。
 
 ## 从链接自动预览
 
@@ -215,7 +217,7 @@ if __name__ == "__main__":
 | 4.1 | 同上 | `4.1.55` |
 | 4.2 | 同上 | `4.2.119` |
 
-这些文件在 `public/vendor/spine/<版本>/`，旁边有对应的 `LICENSE`。清单见 `public/vendor/spine/versions.json`。脚本加载时会先注入该版本的官方 `spine-webgl.js`（全局变量 `spine`），再注入 `public/runtime/logic/logic_<版本>.js`。
+运行时与许可文件位于 `public/vendor/spine/<版本>/`，清单见 `public/vendor/spine/versions.json`。查看器并行加载运行时和对应适配器，分版本缓存，仅激活最新选择的版本。
 
 3.6 / 3.7 的官方 Web 运行时没有完整的二进制解析器。这两个版本请导出 JSON。3.8 及以上 JSON 和二进制都可以。
 
@@ -245,7 +247,7 @@ src/loader/spine-loader.js 版本识别，加载官方运行时
 src/loader/remote-spine.js 查询串里的 http(s) 地址自动加载
 src/viewer/                播放、镜头背景、骨骼调试、多轨道
 src/effects/               事件与序列帧特效
-src/export/                PNG / GIF / WebM 导出
+src/export/                PNG、GIF 导出及未开放的 WebM 实现
 src/config/                本地设置记忆
 src/boot.js                启动时的界面初始化
 public/vendor/spine/       官方 spine-webgl 运行时

@@ -1,130 +1,19 @@
-// ==========================================
-// Spine 3.6 渲染逻辑 (Clone from 3.7, adapted for 3.6)
-// ==========================================
-
+// Spine 3.6 适配器。加载器统一读取文件和检查加载序号，适配器同步创建舞台。
 var canvas, gl, shader, batcher, mvp, skeletonRenderer;
-var skeleton, animationState;
-var lastTime = Date.now();
-var camX=0, camY=0, camZoom=1.0;
+var skeleton, animationState, camX, camY, camZoom;
 
-function startSpine36(canvasElement, files) {
-    if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);
-
+function startSpine36(canvasElement, context, skeletonData) {
     canvas = canvasElement;
-    gl = canvas.getContext("webgl", { alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
-    
-    if(!gl) return;
-
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    
-    if (!spine.webgl) {
-        console.error("Spine 3.6 WebGL runtime not loaded properly.");
-        return;
-    }
-
+    gl = context;
+    camX = camY = 0;
+    camZoom = 1;
     shader = spine.webgl.Shader.newTwoColoredTextured(gl);
     batcher = new spine.webgl.PolygonBatcher(gl);
     mvp = new spine.webgl.Matrix4();
     skeletonRenderer = new spine.webgl.SkeletonRenderer(gl);
-    
-    skeletonRenderer.premultipliedAlpha = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
-    addPmaToggle36();
-    loadFiles36(files);
-}
-
-function addPmaToggle36() {
-    const chk = document.getElementById('chk-pma');
-    if (chk) {
-        window.viewerConfig.pmaEnabled = chk.checked;
-        chk.onchange = (e) => {
-            window.viewerConfig.pmaEnabled = e.target.checked;
-        };
-    }
-}
-
-async function loadFiles36(files) {
-    const myLoadId = window.viewerConfig.currentLoadId;
-    let map = { atlas: null, main: null, type: null };
-    for(let f of files) {
-        let name = f.name.toLowerCase();
-        if(name.endsWith('.atlas') || name.endsWith('.atlas.txt')) map.atlas = f;
-        else if(name.endsWith('.skel') || name.endsWith('.skel.bytes')) { map.main = f; map.type = 'binary'; }
-        else if(name.endsWith('.json') || name.endsWith('.json.txt')) { map.main = f; map.type = 'json'; }
-    }
-
-    try {
-        const atlasText = await readFileAsText(map.atlas);
-        const atlasPages = await window.readAtlasPagesOrReport(files, atlasText, myLoadId);
-        if (!atlasPages) return;
-        if(!gl || gl.isContextLost()) {
-            if (window.log) window.log(window.t("status.webglLost"), "status.webglLost");
-            return;
-        }
-        try {
-        
-        const unpack = window.viewerConfig.unpackEnabled || false;
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, unpack);
-        
-        const TextureCtor = spine.webgl && spine.webgl.GLTexture ? spine.webgl.GLTexture : spine.GLTexture;
-        const spineAtlas = window.buildSpineAtlas(spine, gl, atlasText, atlasPages, TextureCtor).atlas;
-        const atlasLoader = new spine.AtlasAttachmentLoader(spineAtlas);
-            
-            let skeletonData;
-            
-            if(map.type === 'binary') {
-                // 尝试解析 3.6 二进制
-                try {
-                    const buffer = await readFileAsArrayBuffer(map.main);
-                    
-                    // 再次检查 SkeletonBinary
-                    if (typeof spine.SkeletonBinary !== 'undefined') {
-                        const skeletonBinary = new spine.SkeletonBinary(atlasLoader);
-                        skeletonBinary.scale = 1.0;
-                        skeletonData = skeletonBinary.readSkeletonData(new Uint8Array(buffer));
-                    } else {
-                        // 最终确认：官方库不支持
-                        alert(window.t("status.bin36"));
-                        if (window.log) window.log(window.t("status.bin36log"), "status.bin36log");
-                        return;
-                    }
-                } catch (binError) {
-                    alert(window.t("status.bin36err", { msg: binError }));
-                    if (window.log) window.log(window.t("status.loadFail", { msg: binError }), "status.loadFail", { msg: String(binError) });
-                    return;
-                }
-            } else {
-                const text = await readFileAsText(map.main);
-                const skeletonJson = new spine.SkeletonJson(atlasLoader);
-                skeletonJson.scale = 1.0;
-                skeletonData = skeletonJson.readSkeletonData(JSON.parse(text));
-            }
-            
-            setupSkeleton36(skeletonData);
-            
-            document.getElementById('ui').style.display = 'block';
-            document.getElementById('controls').style.display = 'flex';
-            document.getElementById('version-label').innerText = "Spine 3.6 (Binary/JSON)";
-            document.getElementById('version-label').style.color = "#ff8800";
-            
-            if(window.viewerConfig.animRequestId) cancelAnimationFrame(window.viewerConfig.animRequestId);
-            render36();
-                const ver = skeletonData && skeletonData.version;
-                if (window.log) window.log(ver ? window.t("status.version", { v: ver }) : window.t("status.loaded"), ver ? "status.version" : "status.loaded", ver ? { v: ver } : undefined);
-            } catch (e) {
-                console.error(e);
-                const detail = e && e.message ? e.message : e;
-                const msg = window.t("status.loadFail", { msg: detail });
-                if (window.log) window.log(msg, "status.loadFail", { msg: String(detail) });
-                alert(msg);
-            }
-
-    } catch(e) {
-        console.error(e);
-        const detail = e && e.message ? e.message : e;
-        const msg = window.t("status.err36", { msg: detail });
-        if (window.log) window.log(msg, "status.err36", { msg: String(detail) });
-        alert(msg);
-    }
+    skeletonRenderer.premultipliedAlpha = !!window.viewerConfig.pmaEnabled;
+    setupSkeleton36(skeletonData);
+    return render36;
 }
 
 function setupSkeleton36(skeletonData) {
@@ -132,13 +21,13 @@ function setupSkeleton36(skeletonData) {
     skeleton.setToSetupPose();
     skeleton.updateWorldTransform();
     skeleton.x = 0; skeleton.y = 0;
-    
+
     window.skeleton = skeleton;
-    window.spineInstance = { skeleton: skeleton, state: animationState, gl: gl };
 
     var stateData = new spine.AnimationStateData(skeleton.data);
     animationState = new spine.AnimationState(stateData);
     window.animationState = animationState;
+    window.spineInstance = { skeleton, state: animationState, gl };
 
     const animSelect = document.getElementById('anim-select');
     animSelect.innerHTML = "";
@@ -147,7 +36,8 @@ function setupSkeleton36(skeletonData) {
         opt.value = a.name; opt.text = a.name; animSelect.appendChild(opt);
     });
     if(skeleton.data.animations.length > 0) animationState.setAnimation(0, skeleton.data.animations[0].name, true);
-    
+    if (window.animDirector) window.animDirector.attach();
+
     const skinNames = skeleton.data.skins.map(s => s.name);
     const defaultSkinName = skeleton.data.defaultSkin ? skeleton.data.defaultSkin.name : (skinNames.length > 0 ? skinNames[0] : null);
 
@@ -183,10 +73,10 @@ function setupSkeleton36(skeletonData) {
             });
             skeleton.setSkin(newMixSkin);
         }
-        
+
         skeleton.setSlotsToSetupPose();
         skeleton.setToSetupPose();
-        
+
         if(animationState) animationState.apply(skeleton);
         if (window.debugTools) window.debugTools.afterApply(skeleton);
         skeleton.updateWorldTransform();
@@ -200,16 +90,12 @@ function setupSkeleton36(skeletonData) {
         if (window.animDirector) window.animDirector.playPrimary(animSelect.value);
         else animationState.setAnimation(0, animSelect.value, true);
     };
-    if (window.animDirector) window.animDirector.attach();
-    
+
     bindControls36();
     updateControls36();
-    
-    // 触发加载完成回调 (Spine 3.6 初始化完成)
-    if(window.onSpineLoaded) window.onSpineLoaded();
 }
 
-function render36() {
+function render36(now) {
     window.viewerConfig.animRequestId = requestAnimationFrame(render36);
 
     if(!canvas.parentElement) {
@@ -217,18 +103,8 @@ function render36() {
         return;
     }
 
-    let now = Date.now();
-    const targetFps = window.viewerConfig.targetFps || 30;
-    const interval = 1000 / targetFps;
-    const elapsed = now - lastTime;
-
-    if (elapsed < interval) return;
-
-    lastTime = now - (elapsed % interval);
-    let delta = elapsed / 1000;
-    
-    delta *= (window.viewerConfig.speed || 1.0);
-    
+    const delta = window.animControl.nextDelta(now);
+    if (delta === null) return;
     const isExporting = window.viewerConfig.isExporting;
     
     if (!isExporting) window.syncStageCanvas(canvas);
@@ -250,27 +126,7 @@ function render36() {
     }
 
     if (skeleton && animationState) {
-        const ctrl = window.animControl;
-        let track = animationState.tracks[0];
-        
-        if (track) {
-            if (ctrl) ctrl.updateUI(track.trackTime, track.animation.duration);
-            if (ctrl && ctrl.isScrubbing && ctrl.targetTime >= 0) {
-                track.trackTime = ctrl.targetTime;
-            } 
-            else if (ctrl && !ctrl.isPlaying) {
-                animationState.update(0); 
-            }
-            else {
-                animationState.update(delta);
-            }
-        } else {
-            animationState.update(delta);
-        }
-
-        animationState.apply(skeleton);
-        if (window.debugTools) window.debugTools.afterApply(skeleton);
-        skeleton.updateWorldTransform();
+        const model = window.animControl.applyFrame(skeleton, animationState, delta);
         
         shader.bind();
         if (window.stageCompare && window.stageCompare.beforeDraw) {
@@ -294,7 +150,7 @@ function render36() {
         batcher.begin(shader);
         const drawOne = (sk) => skeletonRenderer.draw(batcher, sk);
         window.spineAttachments?.draw("back", drawOne, delta);
-        drawOne(skeleton);
+        drawOne(model);
         window.spineAttachments?.draw("front", drawOne, delta);
         if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
         batcher.end();
