@@ -590,111 +590,188 @@ body:has(#ui[style*="display: block"]) .origin-overlay,
 body:has(#ui[style*="display:block"]) .origin-overlay {
     display: flex;
 }
-.bone-tree-hint {
-    margin: 0 0 8px;
-    color: #bdbdbd;
+/* Keep the original groups mounted and their open states intact. */
+#ui.bone-maximized { overflow: hidden; background-image: none; }
+#ui.bone-maximized > :not(#bone-group) { display: none; }
+#ui.bone-maximized #bone-group {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    border-bottom: 0;
+}
+#bone-group .ui-header { padding: 0 10px 0 0; }
+#bone-group.open .ui-header { flex: 0 0 46px; height: 46px; }
+#ui #bone-group-toggle {
+    flex: 1;
+    justify-content: flex-start;
+    gap: 8px;
+    border: 0 !important;
+    padding: 0 4px 0 14px;
+    height: 38px;
+    color: inherit !important;
+    background: transparent !important;
+}
+#bone-group-toggle:disabled { cursor: default; }
+#bone-count { font: 12px var(--font-mono); color: var(--field); }
+#bone-group .ui-arrow { margin-left: auto; }
+#bone-group.open .ui-arrow { margin-right: 8px; }
+.bone-maximized #bone-group .ui-arrow,
+#bone-group:not(.open) #bone-maximize,
+#bone-maximize[aria-pressed="true"] path:first-child,
+#bone-maximize[aria-pressed="false"] path:last-child { display: none; }
+#bone-group svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    flex: none;
+}
+#bone-maximize, #bone-fold-all, #bone-skin-toggle {
+    flex: none;
+    gap: 6px;
+    padding: 0 9px;
+    height: 28px;
     font-size: 12px;
-    line-height: 1.45;
+    white-space: nowrap;
+}
+#bone-group.open #bone-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 10px;
+}
+.bone-maximized #bone-content { flex: 1; }
+.bone-tools {
+    display: flex;
+    gap: 8px;
+    flex: 0 0 32px;
+    margin-bottom: 10px;
+}
+.bone-tools label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 0 9px;
+    background: #0c0c0c;
+    border: 1px solid #484848;
+}
+#bone-search {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    height: 26px;
+    color: #f4f4f2;
+    color-scheme: dark;
+    background: transparent;
+    border: none;
+    font-size: 12px;
+}
+#bone-search::placeholder { color: #bdbdbd; }
+#ui #bone-fold-all { height: 32px; border-color: #484848 !important; }
+#ui #bone-fold-all:disabled {
+    cursor: default;
+    opacity: .55;
+    color: #f4f4f2 !important;
+    background: transparent !important;
 }
 .bone-tree {
-    max-height: 280px;
+    box-sizing: border-box;
+    height: 282px;
     overflow: auto;
-    font-family: var(--font-mono);
-    font-size: 12px;
+    font: 12px var(--font-mono);
     color: #e8e8e6;
     background: #0c0c0c;
     border: 1px solid rgba(255,255,255,0.28);
-    padding: 6px 6px 8px;
+    padding: 4px 6px;
 }
+.bone-tree::-webkit-scrollbar-thumb { background: var(--field); }
+.bone-maximized .bone-tree { flex: 1; min-height: 0; height: auto; }
 .bone-tree ul { list-style: none; margin: 0; padding: 0; }
 .bone-tree ul ul {
-    margin: 2px 0 6px 12px;
-    padding: 2px 0 2px 12px;
-    border-left: 2px solid rgba(171, 186, 186, 0.85);
+    margin-left: 9px;
+    padding-left: 4px;
+    border-left: 1px solid #484848;
 }
-.bone-tree li { margin: 0; }
-#ui .bone-tree-node {
-    display: flex !important;
-    align-items: center;
-    width: 100%;
-    text-align: left;
-    background: transparent !important;
-    color: #d7d7d4 !important;
-    border: 0 !important;
-    border-radius: 0;
-    padding: 5px 8px;
-    margin: 1px 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 500;
-    justify-content: flex-start;
-    box-shadow: none !important;
-    gap: 0;
-}
-#ui .bone-tree-node::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    flex: 0 0 7px;
-    margin-right: 8px;
-    border: 1px solid var(--field);
-    background: transparent;
-    box-sizing: border-box;
-}
-#ui li.has-children > .bone-tree-node {
-    color: #fff !important;
-    font-weight: 650;
-}
-#ui li.has-children > .bone-tree-node::before {
-    background: var(--field);
-    border-color: var(--field);
-}
-#ui .bone-tree-node:hover {
-    background: rgba(255,255,255,0.1) !important;
-    color: #fff !important;
-}
-#ui .bone-tree-node.active,
-#ui .bone-tree-node.active:hover,
-#ui li.has-children > .bone-tree-node.active {
-    background: rgba(171, 186, 186, 0.22) !important;
-    color: var(--field) !important;
-    box-shadow: inset 3px 0 0 var(--field) !important;
-}
-.bone-skin-bar {
-    margin: 0 0 8px;
-}
-.bone-skin-row {
+.bone-tree-empty { padding: 16px 0; text-align: center; color: #bdbdbd; }
+.bone-tree-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    height: 24px;
+    min-width: 96px;
 }
-.bone-skin-row span {
+.bone-tree-row:hover { background: rgba(255,255,255,0.1); }
+.bone-tree-row:has(.active) {
+    background: rgba(171,186,186,0.22);
+    box-shadow: inset 3px 0 0 var(--field);
+}
+#ui .bone-tree-row button {
+    height: 100%;
+    border: 0 !important;
+    background: transparent !important;
+    color: #d7d7d4 !important;
+    padding: 0;
+}
+#ui .bone-tree-node {
+    display: block;
     flex: 1;
     min-width: 0;
+    position: relative;
+    text-align: left;
+    padding: 0 5px 0 3px !important;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: #e8e8e6;
+    font: 500 12px var(--font-mono);
 }
-#ui .bone-skin-row button {
-    width: auto;
-    flex: 0 0 auto;
-    margin: 0;
-    padding: 4px 8px;
-    font-size: 12px;
+#ui .bone-branch + .bone-tree-node { font-weight: 650; color: #fff !important; }
+#ui .bone-tree-row .bone-tree-node.active { color: var(--field) !important; }
+.bone-branch, .bone-leaf {
+    flex: 0 0 20px;
+    display: grid;
+    place-items: center;
 }
-#ui .bone-skin-bar .bone-tree-hint {
-    margin: 6px 0 0;
+.bone-branch::before, .bone-leaf::before {
+    content: "";
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--field);
 }
-#ui .bone-tree-node .bone-skin-mark {
-    margin-left: auto;
-    padding-left: 8px;
+.bone-branch::before {
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+}
+.bone-branch[aria-expanded="true"]::before { transform: translateY(-1px) rotate(45deg); }
+.bone-branch:enabled:hover::before { border-color: #fff; }
+.bone-branch:disabled { opacity: .55; cursor: default; }
+#ui .bone-tree-node.skin-hidden { padding-right: 28px !important; }
+.bone-skin-mark {
+    position: absolute;
+    right: 5px;
+    top: 0;
     color: var(--field);
-    font-size: 10px;
-    font-weight: 600;
+    font: 600 10px/24px var(--font-mono);
 }
+.bone-footer {
+    flex: 0 0 48px;
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+}
+#bone-skin-bar:not([hidden]) + .bone-tree-hint { display: none; }
+.bone-tree-hint, #bone-skin-note { color: #bdbdbd; font-size: 12px; }
+.bone-skin-row { display: flex; align-items: center; gap: 8px; }
+.bone-selection { flex: 1; min-width: 0; }
+.bone-selection span:not([hidden]) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+#bone-skin-label { font: 12px var(--font-mono); color: #e8e8e6; }
 
 /* Effect manager: light window chrome */
 #effect-panel {

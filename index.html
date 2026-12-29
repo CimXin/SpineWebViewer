@@ -323,21 +323,44 @@
         </div>
     </div>
 
-    <div class="ui-group">
-        <div class="ui-header" onclick="toggleGroup(this)">
-            <span class="ui-title" data-i18n="hier.title">🌳 骨骼层级</span>
-            <span class="ui-arrow">▶</span>
+    <div class="ui-group" id="bone-group">
+        <div class="ui-header">
+            <button type="button" id="bone-group-toggle" aria-expanded="false" aria-controls="bone-content">
+                <span class="ui-title" data-i18n="hier.title">🌳 骨骼层级</span>
+                <span id="bone-count" aria-live="polite"></span>
+                <span class="ui-arrow" aria-hidden="true">▶</span>
+            </button>
+            <button type="button" id="bone-maximize" aria-pressed="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 7V2h5m2 0h5v5M2 9v5h5m2 0h5V9"/>
+                    <path d="M1 6h5V1m4 0v5h5M1 10h5v5m4 0v-5h5"/>
+                </svg>
+                <span id="bone-maximize-label"></span>
+            </button>
         </div>
-        <div class="ui-content">
-            <p class="bone-tree-hint" data-i18n="hier.hint">点选骨骼会在画面上标出它的位置。再点一次取消。选中后可以隐藏它和子骨骼上的皮肤。</p>
-            <div id="bone-skin-bar" class="bone-skin-bar" hidden>
-                <div class="bone-skin-row">
-                    <span id="bone-skin-label"></span>
-                    <button type="button" id="bone-skin-toggle"></button>
-                </div>
-                <p id="bone-skin-note" class="bone-tree-hint" hidden></p>
+        <div class="ui-content" id="bone-content">
+            <div class="bone-tools">
+                <label>
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <circle cx="6.8" cy="6.8" r="4.8"/><path d="m10.5 10.5 4 4"/>
+                    </svg>
+                    <input type="search" id="bone-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="hier.search" data-i18n-aria="hier.search">
+                </label>
+                <button type="button" id="bone-fold-all"></button>
             </div>
-            <div id="bone-tree" class="bone-tree" data-i18n="hier.empty">未加载骨架</div>
+            <div id="bone-tree" class="bone-tree"></div>
+            <div class="bone-footer">
+                <div id="bone-skin-bar" hidden>
+                    <div class="bone-skin-row">
+                        <div class="bone-selection">
+                            <span id="bone-skin-label"></span>
+                            <span id="bone-skin-note" hidden></span>
+                        </div>
+                        <button type="button" id="bone-skin-toggle"></button>
+                    </div>
+                </div>
+                <span class="bone-tree-hint" data-i18n="hier.select" data-i18n-title="hier.hint"></span>
+            </div>
         </div>
     </div>
 
