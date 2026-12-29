@@ -33,12 +33,15 @@ test("挂件配置随文件恢复，重复挂载只加载一次，失败回滚�
         loadAtlasPageImages: async () => [{}, {}], makeSpineAtlas: () => ({}), t: key => key
     };
     t.after(() => { mounts.clear(); delete global.window; });
-    for (const x of [2, 3]) {
+    assert.equal(mounts.defaults.origin, "bone");
+    for (const [x, origin] of [[2, "bone"], [3, "skeleton"]]) {
         const asset = await mounts.acquire(fx);
-        mounts.replace(null, mounts.makeItem(asset, { ...mounts.defaults, bone: "grip", resource: "fx", x }));
+        mounts.replace(null, mounts.makeItem(asset, { ...mounts.defaults, bone: "grip", resource: "fx", x, origin }));
     }
     assert.equal(uploads, 2);
     const setup = JSON.parse(JSON.stringify(mounts.saveSetup()));
+    assert.deepEqual(setup.attachments.map(item => item.origin), ["bone", "skeleton"]);
+    delete setup.attachments[0].origin; // 旧版配置没有原点字段。
     mounts.replace(mounts.items[0], null);
     assert.equal(releases, 0);
     mounts.replace(mounts.items[0], null);
@@ -47,8 +50,15 @@ test("挂件配置随文件恢复，重复挂载只加载一次，失败回滚�
     fx.displayName = "folder/fx";
     await mounts.restoreSetup(setup);
     assert.deepEqual(mounts.items.map(item => item.config.x), [2, 3]);
+    assert.deepEqual(mounts.items.map(item => item.config.origin), ["bone", "skeleton"]);
     assert.equal(mounts.items[0].config.resource, "folder/fx");
     const first = mounts.items[0];
+    for (const value of ["world", null]) {
+        setup.attachments[1].origin = value;
+        await assert.rejects(mounts.restoreSetup(setup), /attachment\.invalid/);
+        assert.equal(mounts.items[0], first);
+    }
+    setup.attachments[1].origin = "skeleton";
     setup.attachments[1].bone = "absent";
     await assert.rejects(mounts.restoreSetup(setup), /missingBone/);
     assert.equal(mounts.items[0], first);
@@ -133,13 +143,20 @@ for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
             draw("back");
             near([tip(front), tip(back)], [x, 6]);
         }
+        skeleton.x = 25;
+        skeleton.y = -10;
+        skeleton.updateWorldTransform(spine.Physics?.pose);
         for (const [rotate, scale, x, y] of [
-            [true, false, 101, -16], [false, true, 108, -17], [false, false, 104, -21],
+            [true, true, 97, -12], [true, false, 101, -16], [false, true, 108, -17], [false, false, 104, -21],
         ]) {
-            front.config.followRotation = rotate;
-            front.config.followScale = scale;
+            Object.assign(front.config, { origin: "bone", followRotation: rotate, followScale: scale });
             draw("front");
-            near([root.worldX, root.worldY], [x, y]);
+            near([root.worldX, root.worldY], [skeleton.x + x, skeleton.y + y]);
+            // 切换到主骨架原点，偏移始终按原轴计算，保留挂件原来的旋转和缩放。
+            const axes = [root.a, root.b, root.c, root.d];
+            front.config.origin = "skeleton";
+            draw("front");
+            near([root.worldX, root.worldY, root.a, root.b, root.c, root.d], [29, -11, ...axes]);
         }
         // 主轨处于 1.25 秒，1 秒的挂件分别循环、停在末帧、保持初始姿势。
         const once = mount({ loop: false });

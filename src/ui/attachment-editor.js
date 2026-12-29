@@ -116,6 +116,7 @@ function edit(original = null) {
         if (input.type === "checkbox") input.checked = config[input.name];
         else input.value = config[input.name];
     }
+    fields.origin.value = config.origin;
     fields.layer.value = config.layer;
     dialog.showModal();
     selectResource();

@@ -3,7 +3,7 @@ import { createAttachmentPlayer, drawAttachments } from "./attachment-renderer.j
 
 export const defaults = {
     bone: "", resource: "", animation: "", skin: "",
-    x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0,
+    origin: "bone", x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0,
     followRotation: true, followScale: true, loop: true, sync: true,
     layer: "front", visible: true
 };
@@ -113,13 +113,16 @@ export function saveSetup() {
 function parseConfig(raw) {
     const config = {};
     for (const [key, fallback] of Object.entries(defaults)) {
-        const value = raw?.[key];
+        // Earlier version 1 files always positioned attachments at the bone.
+        const value = key === "origin" && raw?.origin === undefined ? fallback : raw?.[key];
         if (typeof value !== typeof fallback || (typeof value === "number" && !Number.isFinite(value))) {
             throw new Error(window.t("attachment.invalid"));
         }
         config[key] = value;
     }
-    if (!["front", "back"].includes(config.layer)) throw new Error(window.t("attachment.invalid"));
+    if (!["front", "back"].includes(config.layer) || !["bone", "skeleton"].includes(config.origin)) {
+        throw new Error(window.t("attachment.invalid"));
+    }
     return config;
 }
 

@@ -49,10 +49,11 @@ function placeSkeleton(skeleton, bone, config) {
         b = -c;
     }
 
-    // Parent world matrix × local offset, rotation and scale. Keeping the full
-    // parent matrix by default also preserves shear and reflected axes.
-    const x = bone.worldX + a * config.x + b * config.y;
-    const y = bone.worldY + c * config.x + d * config.y;
+    // Match the viewer's origin axes even when the root bone itself is animated.
+    // The position reference is independent of the orientation and scale below.
+    const atSkeleton = config.origin === "skeleton";
+    const x = atSkeleton ? bone.skeleton.x + config.x : bone.worldX + a * config.x + b * config.y;
+    const y = atSkeleton ? bone.skeleton.y + config.y : bone.worldY + c * config.x + d * config.y;
     const angle = config.rotation * Math.PI / 180;
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const ma = (a * cos + b * sin) * config.scaleX;
