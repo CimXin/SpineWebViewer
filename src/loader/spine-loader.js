@@ -95,6 +95,21 @@ function showVersion(version, key) {
     }
 }
 
+function adaptSpineBlending(runtime, gl) {
+    // 4.x 的 PolygonBatcher 已分开设置 RGB 和 Alpha。3.x 在开始绘制和
+    // 切换插槽混合模式时都会调用 blendFunc，只适配当前舞台的 WebGL 实例。
+    if (!runtime.webgl?.PolygonBatcher) return;
+    const blendFunc = gl.blendFunc.bind(gl);
+    gl.blendFunc = (src, dst) => {
+        // 仅普通直通贴图使用这对系数。Alpha 再乘一次自身会让不透明底层透出背景。
+        if (src === gl.SRC_ALPHA && dst === gl.ONE_MINUS_SRC_ALPHA) {
+            gl.blendFuncSeparate(src, dst, gl.ONE, dst);
+        } else {
+            blendFunc(src, dst);
+        }
+    };
+}
+
 function startStage(runtime, start, source, binary, atlasText, pages) {
     const canvas = document.createElement("canvas");
     canvas.id = "canvas";
@@ -108,6 +123,7 @@ function startStage(runtime, start, source, binary, atlasText, pages) {
     if (gl.isContextLost()) throw new Error(window.t("status.webglLost"));
 
     window.spine = runtime;
+    adaptSpineBlending(runtime, gl);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!window.viewerConfig.unpackEnabled);
     const Texture = runtime.GLTexture || runtime.webgl.GLTexture;
     const { atlas, textures } = window.buildSpineAtlas(runtime, gl, atlasText, pages, Texture);

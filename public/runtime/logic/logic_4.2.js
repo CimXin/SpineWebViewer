@@ -265,13 +265,8 @@ window.startSpine42 = function(canvas, gl, skelData) {
             shader.setUniform4x4f(spine.Shader.MVP_MATRIX, mvp);
             shader.setUniformi(spine.Shader.SAMPLER, 0);
 
-            // 从全局配置读取 PMA
-            const pma = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
-            renderer.premultipliedAlpha = pma;
-            
-            gl.enable(gl.BLEND);
-            gl.blendFunc(pma ? gl.ONE : gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
+            // 由 4.2 的批处理器按插槽设置独立的 RGB 和 Alpha 混合系数。
+            renderer.premultipliedAlpha = !!window.viewerConfig.pmaEnabled;
             batcher.begin(shader);
             const drawOne = (sk) => renderer.draw(batcher, sk);
             window.spineAttachments?.draw("back", drawOne, dt);

@@ -20,6 +20,15 @@ async function createPage() {
     let frameId = 0;
     class WebGLRenderingContext {
         textures = new Set();
+        ONE = 1;
+        ONE_MINUS_SRC_COLOR = 0x0301;
+        SRC_ALPHA = 0x0302;
+        ONE_MINUS_SRC_ALPHA = 0x0303;
+        DST_COLOR = 0x0306;
+        draws = [];
+        blendFunc(src, dst) { this.blend = [src, dst, src, dst]; }
+        blendFuncSeparate(...factors) { this.blend = factors; }
+        drawElements() { this.draws.push(this.blend); }
         constructor(canvas) { this.canvas = canvas; this.lost = false; }
         createTexture() {
             const handle = {};
@@ -40,7 +49,7 @@ async function createPage() {
             style: {}, dataset: {}, addEventListener() {}, setAttribute() {}, removeAttribute() {}, replaceChildren() {},
             remove() { delete nodes[this.id]; },
             appendChild(el) { if (el.id) nodes[el.id] = el; },
-            insertBefore(el) { this.appendChild(el); },
+            insertBefore(el) { el.parentElement = this; this.appendChild(el); },
             getContext() {
                 const gl = new Proxy(new WebGLRenderingContext(this), {
                     get: (obj, key) => key in obj ? obj[key] : () => true,
@@ -122,6 +131,48 @@ test("六版连续切换仅保留当前相机、首帧、物理按钮和实例�
     assert.equal(frames.size, 0);
     assert.ok(contexts.every(gl => gl.lost && gl.textures.size === 0));
 });
+
+for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
+    test(version + " 普通混合保持下层不透明，切换特殊混合和 PMA 后恢复正确系数", async () => {
+        const { page, alerts, frames } = await createPage();
+        const group = files(version);
+        group[1].text += "fx\n  rotate: false\n  xy: 0,0\n  size: 8,8\n  orig: 8,8\n  offset: 0,0\n  index: -1\n";
+        const slots = ["normal", "additive", "multiply", "screen", "normal"].map((blend, i) => ({
+            name: "layer" + i, bone: "root", attachment: "fx", blend, color: "ffffff80",
+        }));
+        const attachments = Object.fromEntries(slots.map(s => [s.name, { fx: { width: 8, height: 8 } }]));
+        group[0].text = JSON.stringify({
+            skeleton: { spine: version + ".00" }, bones: [{ name: "root" }], slots,
+            skins: version === "3.6" || version === "3.7" ? { default: attachments } : [{ name: "default", attachments }],
+        });
+        await page.loadSpineGroup(group);
+        assert.deepEqual(alerts, []);
+        page.animControl = { nextDelta: () => 0, applyFrame: skeleton => skeleton };
+        const gl = page.spineInstance.gl;
+        const { ONE, SRC_ALPHA, DST_COLOR, ONE_MINUS_SRC_ALPHA: invA, ONE_MINUS_SRC_COLOR: invRGB } = gl;
+        // 各版特殊混合系数不同，按原运行时逐项对照。
+        const legacy = version.startsWith("3.");
+        const multiplyAlpha = { "4.0": invA, "4.1": ONE, "4.2": ONE }[version] ?? DST_COLOR;
+        const screenDst = version === "4.1" || version === "4.2" ? invRGB : invA;
+        const screenAlpha = version === "4.0" ? invRGB : ONE;
+        for (const pma of [false, true, false]) {
+            page.viewerConfig.pmaEnabled = pma;
+            gl.draws.length = 0;
+            const render = frames.get(page.viewerConfig.animRequestId);
+            render(0);
+            // 在 drawElements 记录实际生效的 RGB / Alpha 系数，覆盖批次切换前的 flush。
+            const src = pma ? ONE : SRC_ALPHA;
+            const normal = [src, invA, ONE, invA];
+            assert.deepEqual(gl.draws, [
+                normal,
+                [src, ONE, legacy ? src : ONE, ONE],
+                [DST_COLOR, invA, multiplyAlpha, invA],
+                [ONE, screenDst, screenAlpha, screenDst],
+                normal,
+            ], "PMA " + pma);
+        }
+    });
+}
 
 test("4.0/4.1 初始取景与归位使用静态姿势，原点特效保持原始尺寸，空骨架不偏移", async () => {
     const { page, alerts, nodes } = await createPage();
