@@ -139,9 +139,11 @@ function bootBoneTree() {
             button.title = parent ? parent.button.title + " / " + name : name;
             button.setAttribute("aria-pressed", "false");
             button.onclick = () => {
+                window.stagePicker?.clearPart();
                 window.viewerConfig.highlightBone = window.viewerConfig.highlightBone === name ? null : name;
                 syncSelection();
             };
+            button.ondblclick = () => window.stagePicker?.focusBone(bone);
             li.appendChild(line);
             ul.appendChild(li);
             const row = { bone, name, parent, li, line, button };
@@ -248,6 +250,31 @@ function bootBoneTree() {
         const tools = window.debugTools;
         tools.setBoneSkinHidden(name, !tools.isBoneSkinHidden(name));
     });
+
+    window.selectViewerBone = function (bone) {
+        if (!bone) {
+            window.viewerConfig.highlightBone = null;
+            syncSelection();
+            return;
+        }
+        const row = rows.find(item => item.bone === bone);
+        if (!row) return;
+        window.viewerConfig.highlightBone = row.name;
+        if (search && row.li.hidden) {
+            search.value = "";
+            beforeSearch = null;
+        }
+        for (let parent = row.parent; parent; parent = parent.parent) parent.folded = false;
+        if (group) {
+            group.classList.add("open");
+            toggle.setAttribute("aria-expanded", "true");
+        }
+        filterTree();
+        syncSelection();
+        revealSelection();
+        row.button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        window.animControl?.invalidate();
+    };
 
     window.refreshBoneTree = function (revealAttachment) {
         if (skeleton !== window.skeleton) {

@@ -107,24 +107,14 @@ function render41(delta) {
 
     if (skeleton && animationState) {
         const model = window.animControl.applyFrame(skeleton, animationState, delta);
-        if (window.stageCompare && window.stageCompare.beforeDraw) {
-            const cam = renderer.camera;
-            window.stageCompare.beforeDraw({
-                get x() { return cam.position.x; },
-                set x(v) { cam.position.x = v; },
-                get zoom() { return 1 / cam.zoom; },
-                set zoom(v) { cam.zoom = 1 / v; },
-                canvasW: w,
-                canvasH: h
-            });
-        }
+
         const pma = !!(window.viewerConfig && window.viewerConfig.pmaEnabled);
         renderer.begin();
         const drawOne = (sk) => renderer.drawSkeleton(sk, pma);
         window.spineAttachments?.draw("back", drawOne, delta);
         drawOne(model);
         window.spineAttachments?.draw("front", drawOne, delta);
-        if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
+        if (window.stageCompare) window.stageCompare.draw(drawOne, delta, renderer.batcher);
         renderer.end();
 
         // === 绘制骨骼调试线 (导出时不绘制) ===

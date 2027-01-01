@@ -122,6 +122,10 @@
 
 <div id="stats-hud" class="stats-hud"></div>
 
+<nav id="stage-tools" data-i18n-aria="tools.title">
+    <button type="button" id="toggle-files" aria-controls="file-panel" data-i18n-aria="tools.files" data-i18n-title="tools.files">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="2.5" width="15" height="13"/><path d="M6 3v12"/></svg>
+    </button>
 <label id="origin-overlay" class="origin-overlay" title="原点坐标轴" data-i18n-title="origin.title">
     <input type="checkbox" id="chk-origin" checked onchange="window.viewerConfig.showOrigin = this.checked" aria-label="原点坐标轴" data-i18n-aria="origin.title">
     <svg class="origin-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -131,6 +135,21 @@
         <path fill="currentColor" d="M7 6l3-5 3 5z"/>
     </svg>
 </label>
+    <button type="button" id="tool-pick" aria-pressed="false" data-i18n="tools.pick">拾取</button>
+    <button type="button" id="tool-atlas" data-i18n="tools.atlas">图集</button>
+    <button type="button" id="tool-analysis" data-i18n="tools.analysis">分析</button>
+    <button type="button" id="tool-compare" data-i18n="tools.compare">对比</button>
+    <button type="button" id="clean-view" data-i18n-title="tools.clean" data-i18n-aria="tools.clean">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5"/></svg>
+    </button>
+    <button type="button" id="toggle-inspector" aria-controls="ui" data-i18n-title="tools.inspector" data-i18n-aria="tools.inspector">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="2.5" width="15" height="13"/><path d="M12 3v12"/></svg>
+    </button>
+</nav>
+<button type="button" id="exit-clean" data-i18n="tools.exit"></button>
+<output id="stage-coordinates"></output>
+<div id="files-grip" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-aria="tools.files"></div>
+<div id="inspector-grip" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-aria="tools.inspector"></div>
 
     <!-- 特效管理面板 (重构版 - 可拖动 + 右侧定位) -->
     <div id="effect-panel" class="panel marks" style="position:fixed; top:auto; bottom:120px; right:calc(var(--inspector-width) + 20px); width:600px; height:520px; display:none; z-index:200; flex-direction:column; padding:0; overflow:hidden; transform-origin: bottom right;">
@@ -228,39 +247,55 @@
 
         <div class="divider"></div>
     
-    <div style="margin-top:5px;">
-        <label style="color:#aaa; font-size:12px; margin-bottom:5px; display:block;" data-i18n="export.label">导出序列帧:</label>
-        <div style="display:flex; gap:8px;">
-            <input type="text" id="export-prefix" value="anim" placeholder="前缀" data-i18n-placeholder="export.prefix">
-            <select id="export-digits" style="width:70px;">
-                <option value="2">00</option>
-                <option value="3" selected>000</option>
-                <option value="4">0000</option>
-            </select>
-        </div>
-        
-        <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-            <label style="color:#aaa; font-size:12px; white-space:nowrap;" data-i18n="export.format">格式:</label>
-            <select id="export-format" style="width:100%; background:#222; border:1px solid #444; color:#eee; border-radius:4px;">
-                <option value="png" data-i18n="export.png">PNG 序列帧 (默认)</option>
-                <option value="gif" data-i18n="export.gif">GIF 动图 (支持透明)</option>
-            </select>
-        </div>
-
-        <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-            <label style="color:#aaa; font-size:12px; white-space:nowrap;" data-i18n="export.scale">缩放:</label>
-            <input type="number" id="export-scale" value="1.0" step="0.1" min="0.1" max="5.0" style="background:#222; border:1px solid #444; color:#fff; padding:4px; border-radius:4px; width:100%;">
-        </div>
-
-        <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-            <label style="color:#aaa; font-size:12px; white-space:nowrap;" data-i18n="export.batch">批量:</label>
-            <label style="color:#eee; font-size:12px; display:flex; align-items:center; cursor:pointer;">
-                <input type="checkbox" id="export-batch" style="width:16px; height:16px; margin-right:5px;"> <span data-i18n="export.batchAll">导出所有动作</span>
+    <section id="export-settings">
+        <div class="export-fields">
+            <label><span data-i18n="export.prefix">前缀</span>
+                <input type="text" id="export-prefix" value="anim" placeholder="anim">
+            </label>
+            <label><span data-i18n="export.scaleShort">缩放</span>
+                <input type="number" id="export-scale" value="1" step="0.1" min="0.1" max="5">
+            </label>
+            <label><span data-i18n="export.formatShort">格式</span>
+                <select id="export-format">
+                    <option value="png">PNG</option>
+                    <option value="gif">GIF</option>
+                </select>
             </label>
         </div>
-
-        <button onclick="exportSequence()" class="btn-export" data-i18n="export.choose">📂 选择文件夹并导出</button>
-    </div>
+        <details id="export-options">
+            <summary data-i18n="export.advanced">帧范围与合成</summary>
+            <div class="export-range">
+                <label>FPS<input type="number" id="export-fps" min="1" max="60" step="1" value="30"></label>
+                <label><span data-i18n="export.start">起始帧</span>
+                    <input type="number" id="export-start" min="0" step="1" value="0">
+                </label>
+                <label><span data-i18n="export.end">结束帧</span>
+                    <input type="number" id="export-end" min="0" step="1" placeholder="末帧" data-i18n-placeholder="export.last">
+                </label>
+            </div>
+            <p data-i18n="export.rangeHint">从 0 开始，包含结束帧。留空导出到末帧。</p>
+            <label class="export-digits-row">
+                <span data-i18n="export.digits">PNG 编号位数</span>
+                <select id="export-digits">
+                    <option value="2">00</option>
+                    <option value="3" selected>000</option>
+                    <option value="4">0000</option>
+                </select>
+            </label>
+            <div class="export-layers">
+                <label><input type="checkbox" id="export-mounts"><span data-i18n="export.mounts">包含挂件</span></label>
+                <label><input type="checkbox" id="export-effects"><span data-i18n="export.effects">包含事件特效</span></label>
+            </div>
+            <p data-i18n="export.safeHint">同名自动加序号，保留已有文件。</p>
+        </details>
+        <label class="export-batch"><input type="checkbox" id="export-batch"><span data-i18n="export.batchAll">导出所有动作</span></label>
+        <div class="export-actions">
+            <button type="button" id="export-still" data-i18n="export.still">当前帧 PNG</button>
+            <button type="button" id="export-estimate" data-i18n="export.estimate">预估</button>
+        </div>
+        <output id="export-summary" hidden></output>
+        <button type="button" id="export-start-button" onclick="exportSequence()" class="btn-export" data-i18n="export.choose">选择文件夹并导出</button>
+    </section>
 </div>
 
 <div id="ui" class="panel marks">
@@ -274,6 +309,8 @@
         <div class="ui-content">
             <div style="margin-bottom:15px;">
                 <label style="display:block; margin-bottom:5px; color:#bbb; font-size:13px;" data-i18n="anim.track0">主动画 (Track 0)</label>
+                <input id="anim-search" type="search" autocomplete="off" data-i18n-placeholder="tools.search" data-i18n-aria="tools.search">
+                <div id="anim-matches" role="listbox" hidden></div>
                 <select id="anim-select"></select>
                 
                 <div id="extra-tracks-container" style="margin-top:8px;"></div>
@@ -328,15 +365,43 @@
         </div>
     </div>
 
-    <div class="ui-group">
+    <div class="ui-group" id="compare-group">
         <div class="ui-header" onclick="toggleGroup(this)">
             <span class="ui-title" data-i18n="stage.title">同台对比</span>
             <span class="ui-arrow">▶</span>
         </div>
         <div class="ui-content">
-            <p class="debug-hint" data-i18n="stage.hint">副本排在主体旁边，按初始姿态自动取景，播放时不会跟着动作晃。可以各自选动画。列表里的其他骨架也可以并排（需要当前这套运行时能解析）。</p>
-            <button type="button" class="debug-reset" onclick="window.stageCompare && window.stageCompare.addClone()" data-i18n="stage.add">添加副本</button>
+            <p class="debug-hint" data-i18n="compare.hint">从文件列表添加其他骨架，或用当前骨架创建副本。每个副本可单独选择动作。</p>
+            <div class="compare-actions">
+                <button type="button" id="compare-add" data-i18n="stage.add">添加副本</button>
+                <button type="button" id="compare-clear" data-i18n="compare.clear">清空对比</button>
+            </div>
             <div id="stage-list" class="debug-list"></div>
+            <div id="compare-controls" hidden>
+                <div class="compare-modes" role="group" aria-label="Compare">
+                    <button type="button" data-compare="side" data-i18n="compare.side" aria-pressed="true">并排</button>
+                    <button type="button" data-compare="overlay" data-i18n="compare.overlay" aria-pressed="false">叠加</button>
+                    <button type="button" data-compare="diff" data-i18n="compare.diff" aria-pressed="false">像素差异</button>
+                </div>
+                <label class="compare-line"><span data-i18n="compare.clock">时间轴</span>
+                    <select id="compare-sync">
+                        <option value="time" data-i18n="compare.time">同步秒数</option>
+                        <option value="progress" data-i18n="compare.progress">同步进度</option>
+                        <option value="independent" data-i18n="compare.independent">独立播放</option>
+                    </select>
+                </label>
+                <label class="compare-line"><span data-i18n="compare.target">对照资源</span>
+                    <select id="compare-target"></select>
+                </label>
+                <label class="compare-line" id="compare-opacity-row" hidden>
+                    <span data-i18n="compare.opacity">对照占比</span>
+                    <input type="range" min="0" max="100" value="50" id="compare-opacity">
+                    <output id="compare-percent" for="compare-opacity">50%</output>
+                </label>
+                <p class="debug-hint" id="compare-hint"></p>
+                <button type="button" class="debug-reset" id="compare-details" data-i18n="compare.details">分析资源差异</button>
+                <div id="compare-report" aria-live="polite"></div>
+            </div>
         </div>
     </div>
 
@@ -659,10 +724,11 @@
 
 </div>
 
-<div id="export-modal">
-    <h2 style="color:white;" data-i18n="export.exporting">正在导出序列帧...</h2>
+<div id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <h2 id="export-title" data-i18n="export.exporting">正在导出序列帧...</h2>
     <div id="export-progress-bar"><div id="export-progress-fill"></div></div>
-    <p id="export-status" style="color:#aaa; margin-top:10px;">0 / 0</p>
+    <p id="export-status">0 / 0</p>
+    <button id="export-cancel" type="button" data-i18n="export.cancel">取消</button>
 </div>
 
 <div id="controls" class="panel marks">
@@ -677,8 +743,10 @@
             </button>
         </div>
         <div class="timeline-wrap">
+          <div id="timeline-track">
             <div id="timeline-marks" class="timeline-marks"></div>
             <input type="range" id="timeline" min="0" max="1000" value="0" step="1">
+          </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px; margin-left:10px;">
             <select id="time-unit-select" style="width:40px;">
@@ -710,11 +778,21 @@
             </select>
         </div>
         <button onclick="if(window.resetView) window.resetView()" data-i18n="play.reset">归位</button>
+        <div class="control-group" id="camera-controls">
+            <button id="fit-camera" data-i18n="tools.fit"></button>
+            <button id="actual-camera" data-i18n-title="tools.actual"><span id="camera-zoom">100%</span></button>
+        </div>
     </div>
     
     <div class="play-row" style="margin-top:5px; border-top:1px solid #555; padding-top:10px; opacity:0.6;">
         <span style="font-size:12px;">X</span> <input type="range" id="posX" min="-2000" max="2000" value="0" step="10" style="width:100px;">
         <span style="font-size:12px;">Y</span> <input type="range" id="posY" min="-2000" max="2000" value="0" step="10" style="width:100px;">
+        <div class="control-group" id="timeline-scale">
+            <span data-i18n="tools.timeline"></span>
+            <button id="time-minus" data-i18n-aria="tools.timeOut">−</button>
+            <output id="time-zoom">1×</output>
+            <button id="time-plus" data-i18n-aria="tools.timeIn">+</button>
+        </div>
     </div>
 </div>
 

@@ -72,7 +72,8 @@ window.debugRenderer = {
         const highlightName = skeleton && window.viewerConfig.highlightBone;
         const showHighlight = !!highlightName;
         const showOverlay = !!(skeleton && window.debugTools && window.debugTools.wantsOverlay());
-        if(!ctx || !c || (!showBones && !showOrigin && !showHighlight && !showOverlay)) {
+        const showPicked = skeleton && window.stagePicker?.selection;
+        if(!ctx || !c || (!showBones && !showOrigin && !showHighlight && !showOverlay && !showPicked)) {
             if(ctx && c) ctx.clearRect(0, 0, c.width, c.height);
             return;
         }
@@ -91,6 +92,7 @@ window.debugRenderer = {
 
         const finishOverlay = () => {
             if (showOverlay) window.debugTools.drawWorld(ctx, skeleton, zoom);
+            if (showPicked) window.stagePicker.draw(ctx, zoom);
             ctx.restore();
             if (showOrigin) this.drawOriginLabels(ctx, c, skeleton, camX, camY, zoom);
             if (showHighlight) this.drawBoneHighlightLabel(ctx, c, skeleton, highlightName, camX, camY, zoom);

@@ -104,11 +104,25 @@ The only dependency in `package.json` is Vite, used for development. There is no
 5. The list can be searched, and the star marks a favorite. Click an item to preview it.
 6. The version is read from the JSON `skeleton.spine` field or from the binary header. The control at the bottom-right can also force 3.6, 3.7, 3.8, 4.0, 4.1, or 4.2.
 
-Playback: the bottom buttons or the space bar pause and resume. Drag the timeline, and change speed or frame rate. **Step back** and **Step forward** sit on either side of the play button and move exactly one frame at the current frame rate. If playback is running, a step pauses first, moves one frame, and stays there. Press play again to continue from that frame. **A** or Left Arrow steps back one frame, and **D** or Right Arrow steps forward, the same as those buttons. Hold the left mouse button to pan, use the wheel to zoom, and **Reset view** restores the camera. The skeleton origin axes (red X, green Y) are drawn by default. A round axes button at the top of the stage, flush with the right edge of the file list, shows or hides them. It starts on. Premultiply alpha (PMA) is off by default; turn it on in the animation panel on the right when needed. **Hierarchy** on the right lists the current skeleton’s bones as a parent/child tree. Click a bone to mark it in yellow on the stage, and click it again to clear the mark. Switching skeletons in the left list rebuilds the tree.
+Press Space or use the play button to pause and resume. Drag the timeline to scrub. **Step back** and **Step forward** move one frame at the preview frame rate and leave playback paused. Use **A** or Left Arrow to step back and **D** or Right Arrow to step forward.
+
+Drag with the left mouse button to pan, use the wheel to zoom, and click **Reset view** to restore the camera. The axes button on the stage toolbar toggles the red X and green Y axes, shown by default. Premultiply alpha (PMA) starts off. Enable it in the animation panel if needed. In **Hierarchy**, click a bone to highlight it on the stage and click again to clear the highlight.
 
 Language: **中文 | EN** is at the bottom-left of the page. The first visit is Chinese. The choice is stored in `localStorage` under `spine-viewer-lang` and kept across reloads. The browser tab title is 「Spine查看器」 in Chinese and “Spine Viewer” in English.
 
-PNG sequences and GIFs use 30 fps independently of the preview setting. Choose an output folder and keep the tab in the foreground. Batch export gives each animation its own bounds. It replaces unsupported filename characters and adds suffixes such as `_2` for duplicates within the same batch. Use a fresh folder to keep files from earlier runs.
+## Stage tools
+
+- **Pick** a visible part to find its slot, bone and atlas region. Hover to inspect, double-click to focus the bone, or drag a mounted skeleton to adjust its offset. Esc cancels the drag. The stage shows the pointer's world coordinates.
+- **Atlas** lets you switch pages, search regions, inspect packed rectangles, trim offsets and rotation, and export a restored PNG at its original size. Visible regions link back to the stage.
+- **Analyze** samples a frame and offers a Markdown report. Inspect the main skeleton, animations, meshes, textures and warnings. Draw calls and state changes cover the stage's WebGL submissions for that frame. Atlas usage counts overlapping rectangles once. Texture memory assumes RGBA8 at the original dimensions. Resample after changing the pose.
+- **Compare** files for the same runtime version or add a copy of the current skeleton. Use side-by-side, origin-aligned overlay or pixel diff. Match seconds or normalized progress, or play independently. Pink and orange highlight changes in the rendered frame, with matches in gray. **Compare assets** checks skeleton structure, animation lengths, atlas regions and decoded texture pixels separately.
+- **Layout** persists panel visibility and widths. Drag an edge to resize and double-click to reset. For multiple animations, search and use the arrow keys and Enter to select. Use ± or Ctrl + wheel to zoom the timeline up to 16×. Click the zoom percentage for 100%, or **Fit** to frame the pose. H toggles clean preview and Esc exits.
+
+## Image and animation export
+
+**Current frame PNG** captures the current pose. PNG sequences and GIFs default to 30 fps. Set an independent rate of 1–60 fps under **Frame range and layers**. Frame numbers start at zero and include the last frame. Leave the end blank to use the rest of the animation. **Estimate** measures the largest frame, total frame count and pixel buffers. Browser and encoder overhead varies.
+
+Export the main skeleton alone or include visible attachments and event-bound effects. Reference backgrounds, manually previewed effects, comparison copies and debug layers are excluded. Batch export frames each animation separately. Name conflicts add a suffix to preserve previous files and folders. Keep the tab in the foreground. Click **Cancel** or press Esc to stop and keep completed files.
 
 ## Attach a Spine skeleton to a bone
 
@@ -116,9 +130,9 @@ PNG sequences and GIFs use 30 fps independently of the preview setting. Choose a
 2. Choose an animation, skin, offset, scale, rotation and layer. Changes preview live. Cancel restores the previous settings. Attachments follow bone rotation, scale and the main animation time by default. Turn off **Sync timeline** for independent playback that still respects pause.
    - **Origin** defaults to **Bone origin**. Selecting **Main skeleton origin** or changing bones in that mode captures the offset from the bone to the main origin in the current pose. The attachment then follows the bone’s movement. X/Y add an offset along the red and green axes. The setup saves the captured offset. Older setups without it use the pose at import time.
 3. Click an attachment name in the tree to edit it. Hide or show each attachment separately, or click **×** to remove it.
-4. Before switching skeletons, reloading or clearing the list, click the download icon beside the search field to save a `.attachments.json` file. It stores settings and references only. To restore, load the original files, select the main skeleton and click the upload icon. A successful import replaces the current attachments.
+4. Switching skeletons or toggling Unpack restores confirmed attachments for each file group. Before reloading the page or clearing the list, click the download icon beside the search field to save a `.attachments.json` file. It stores settings and references only. To restore, load the original files, select the main skeleton and click the upload icon. A successful import replaces the current attachments.
 
-Use the same Spine major and minor version for both skeletons, such as 3.8.x. Versions 3.6 and 3.7 require JSON. Attachments are preview-only. PNG and GIF exports include only the main skeleton.
+Use the same Spine major and minor version for both skeletons, such as 3.8.x. Versions 3.6 and 3.7 require JSON.
 
 ## Preview from a URL
 

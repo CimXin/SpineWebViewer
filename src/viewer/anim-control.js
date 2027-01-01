@@ -42,6 +42,8 @@ window.animControl = {
         const { isExporting, exportScene } = window.viewerConfig;
         const playing = this.isPlaying && !this.isScrubbing && !isExporting;
         if (isExporting) {
+            // 单帧模式直接绘制当前已应用的姿势，兼容初始姿势、混合过渡和物理约束。
+            if (exportScene.still) return exportScene.skeleton;
             skeleton = exportScene.skeleton;
             state = exportScene.state;
             state.getCurrent(0).trackTime = this.targetTime;
@@ -123,6 +125,7 @@ window.animControl = {
         this.currentTime = current;
         const position = total > 0 ? Math.round(current / total * 1000) : 0;
         if (Number(timeline.value) !== position) timeline.value = position;
+        window.revealPlayhead?.(position / 1000);
         const { timeMode, targetFps } = window.viewerConfig;
         const text = timeMode === "frames"
             ? `${Math.floor(current * targetFps + 1e-6)} / ${Math.floor(total * targetFps + 1e-6)}`

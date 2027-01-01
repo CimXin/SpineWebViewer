@@ -14,7 +14,7 @@ export const items = [];
 let drawing = items;
 
 export function primaryGroup() {
-    return window.spineFileGroups.find(group => group.files === window.currentSpineFiles);
+    return window.spineFileGroups?.find(group => group.files === window.currentSpineFiles);
 }
 
 export async function acquire(group) {

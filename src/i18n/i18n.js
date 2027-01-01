@@ -655,6 +655,11 @@
         return "zh";
     }
 
+    window.registerStrings = function (zh, en) {
+        Object.assign(STR.zh, zh);
+        Object.assign(STR.en, en);
+    };
+
     window.t = function (key, vars) {
         var lang = window.viewerLang === "en" ? "en" : "zh";
         var table = STR[lang] || STR.zh;
@@ -727,6 +732,7 @@
         document.documentElement.lang = window.viewerLang === "en" ? "en" : "zh-CN";
         document.title = window.t("app.title");
         refreshLive();
+        window.dispatchEvent?.(new Event("viewer-language"));
     };
 
     window.viewerLang = readLang();

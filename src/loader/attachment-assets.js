@@ -48,7 +48,7 @@ export async function loadExtraAsset(group, { requireSameVersion = false } = {})
 
     assertCurrent();
     const files = group.files;
-    if (files === window.currentSpineFiles) return { data: primary.data, dispose() {} };
+    if (files === window.currentSpineFiles) return { data: primary.data, atlas: window.spineInstance.atlas, dispose() {} };
     const main = files.find(file => /\.(?:skel(?:\.bytes)?|json(?:\.txt)?)$/i.test(file.name));
     const atlasFile = files.find(file => /\.atlas(?:\.txt)?$/i.test(file.name));
     if (!main || !atlasFile) throw new Error(window.t("status.missingFiles"));
@@ -89,7 +89,7 @@ export async function loadExtraAsset(group, { requireSameVersion = false } = {})
         if (requireSameVersion) reader.attachmentMissingRegions = [];
         const data = reader.readSkeletonData(source);
         assertCurrent();
-        return { data, dispose, missingRegions: reader.attachmentMissingRegions };
+        return { data, atlas, dispose, missingRegions: reader.attachmentMissingRegions };
     } catch (error) {
         dispose();
         assertCurrent();

@@ -9,6 +9,8 @@ const status = byId("status");
 const t = (key, vars) => window.t("attachment." + key, vars);
 let session = null;
 let importing = null;
+// 只跟随本次导入的文件组，切换时释放所有 GPU 资源，清空列表后草稿可被回收。
+const drafts = new WeakMap();
 
 function feedback(text = "", error = false) {
     const message = byId("feedback");
@@ -209,6 +211,7 @@ function createRow(item) {
     syncVisibility();
     action("remove", "×", () => {
         mounts.replace(item, null);
+        if (!mounts.items.length) drafts.delete(mounts.primaryGroup());
         feedback();
         refresh();
     });
@@ -226,21 +229,27 @@ byId("save").onclick = () => {
 };
 
 byId("load").onclick = () => byId("file").click();
-byId("file").onchange = async event => {
+byId("file").onchange = event => {
     const file = event.target.files[0];
     event.target.value = "";
     if (!file || importing) return;
     if (mounts.items.length && !window.confirm(t("replace"))) return;
+    return restoreAttachments(async () => JSON.parse(await file.text()));
+};
+
+async function restoreAttachments(readSetup) {
     const request = {};
     importing = request;
     const group = document.getElementById("bone-group");
     group.inert = true;
     feedback(t("loading"));
     try {
-        const text = await file.text();
+        const setup = await readSetup();
         if (importing !== request || !mounts.primaryGroup()) return;
-        await mounts.restoreSetup(JSON.parse(text));
+        await mounts.restoreSetup(setup);
         if (importing !== request) return;
+        // 加载失败或被切换打断时保留旧草稿，成功后由下一次卸载重新保存。
+        drafts.delete(mounts.primaryGroup());
         refresh();
         feedback(t("loaded", { n: mounts.items.length }));
     } catch (error) {
@@ -253,9 +262,18 @@ byId("file").onchange = async event => {
             group.inert = false;
         }
     }
-};
+}
 
 window.spineAttachments = {
+    remember() {
+        const group = mounts.primaryGroup();
+        if (!group || !window.skeleton) return;
+        if (mounts.items.length) drafts.set(group, mounts.saveSetup());
+    },
+    resume() {
+        const setup = drafts.get(mounts.primaryGroup());
+        if (setup) return restoreAttachments(() => setup);
+    },
     draw: mounts.draw,
     createRow,
     hasItems: () => !!(mounts.items.length || session),

@@ -16,7 +16,8 @@ window.stageFrames = {
             const dt = ctrl.nextDelta(now);
             if (dt === null) return;
             if (!config.isExporting) window.syncStageCanvas(window.spineInstance.gl.canvas);
-            draw(dt);
+            if (window.spineAnalysis?.pending && !config.isExporting) window.spineAnalysis.capture(draw, dt);
+            else draw(dt);
         };
         this.invalidate();
     },
@@ -38,7 +39,13 @@ window.stageFrames = {
 
 // 用统一的世界坐标与放大倍率读写三种相机。4.0/4.1 的原生 zoom 为视锥倍率。
 let homeBounds = null;
+let fitBounds = null;
 let autoFit = false;
+function poseBounds(sk) {
+    const offset = new window.spine.Vector2(), size = new window.spine.Vector2();
+    sk.getBounds(offset, size, []);
+    return { x: offset.x, y: offset.y, width: size.x, height: size.y };
+}
 window.stageCamera = {
     read() {
         const cam = window.renderer?.camera;
@@ -67,6 +74,7 @@ window.stageCamera = {
             window.camY = y;
             window.camZoom = zoom;
         }
+        window.updateCameraZoom?.();
         window.stageFrames.invalidate();
     },
 
@@ -90,6 +98,7 @@ window.stageCamera = {
         const files = box("file-panel");
         const inspector = box("ui");
         const controls = box("controls");
+        const tools = box("stage-tools");
         let left = files?.width ? Math.max(0, (files.right - rect.left) * scale.x) : 0;
         let right = inspector?.width ? Math.min(canvas.width, (inspector.left - rect.left) * scale.x) : canvas.width;
         if (right - left < 80) {
@@ -97,16 +106,19 @@ window.stageCamera = {
             right = canvas.width;
         }
         const bottom = controls?.height ? (controls.top - rect.top) * scale.y : canvas.height;
-        const height = bottom > 80 ? Math.min(bottom, canvas.height) : canvas.height;
-        return { left, top: 0, width: right - left, height, centerX: (left + right) / 2, centerY: height / 2 };
+        const top = tools?.height ? Math.max(0, (tools.bottom + 8 - rect.top) * scale.y) : 0;
+        const height = (bottom > top + 80 ? Math.min(bottom, canvas.height) : canvas.height) - top;
+        return { left, top, width: right - left, height, centerX: (left + right) / 2, centerY: top + height / 2 };
     },
 
-    fit() {
+    fit(currentPose = false) {
         if (!window.skeleton || window.viewerConfig.isExporting) return;
+        if (currentPose) fitBounds = poseBounds(window.skeleton);
         const canvas = window.spineInstance.gl.canvas;
         window.syncStageCanvas(canvas);
         const view = this.viewport();
-        const home = window.stageMetrics.home(homeBounds, window.skeleton.data, view, canvas);
+        let home = window.stageMetrics.home(fitBounds, window.skeleton.data, view, canvas);
+        home = window.stageCompare?.fit?.(view, canvas, home) || home;
         this.write(home);
         autoFit = true;
     },
@@ -114,6 +126,7 @@ window.stageCamera = {
     resize() {
         if (!window.skeleton || window.viewerConfig.isExporting) return;
         if (autoFit) this.fit();
+        window.stagePicker?.layout();
         window.stageFrames.invalidate();
     },
 
@@ -121,9 +134,7 @@ window.stageCamera = {
         const sk = window.skeleton;
         const canvas = window.spineInstance.gl.canvas;
         // 固定首次姿势，避免粒子或动作范围变化带来镜头抖动。
-        const offset = new window.spine.Vector2(), size = new window.spine.Vector2();
-        sk.getBounds(offset, size, []);
-        homeBounds = { x: offset.x, y: offset.y, width: size.x, height: size.y };
+        homeBounds = poseBounds(sk);
         const inputX = document.getElementById("posX");
         const inputY = document.getElementById("posY");
         const adjust = (axis, value) => {
@@ -139,6 +150,7 @@ window.stageCamera = {
         window.resetView = () => {
             sk.x = sk.y = 0;
             inputX.value = inputY.value = 0;
+            fitBounds = homeBounds;
             this.fit();
         };
         window.resetView();
@@ -171,7 +183,7 @@ window.stageCamera = {
         canvas.onwheel = e => this.zoomBy(e.deltaY > 0 ? 0.9 : 1.1);
         if (window.ResizeObserver) {
             resizeObserver = new ResizeObserver(() => this.resize());
-            for (const id of ["canvas-wrapper", "ui", "file-panel", "controls"]) {
+            for (const id of ["canvas-wrapper", "ui", "file-panel", "controls", "stage-tools"]) {
                 resizeObserver.observe(document.getElementById(id));
             }
         }

@@ -29,6 +29,7 @@ if (document.readyState === 'loading') {
 }
 
 window.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
     if (!window.animControl || !window.skeleton || window.viewerConfig.isExporting) return;

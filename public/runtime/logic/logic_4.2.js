@@ -141,16 +141,7 @@ window.startSpine42 = function(canvas, gl, skelData) {
 
             if(!Number.isFinite(cam.zoom)) cam.zoom=0.1;
             const w = canvas.width, h = canvas.height;
-            if (window.stageCompare && window.stageCompare.beforeDraw) {
-                window.stageCompare.beforeDraw({
-                    get x() { return cam.x; },
-                    set x(v) { cam.x = v; },
-                    get zoom() { return cam.zoom; },
-                    set zoom(v) { cam.zoom = v; },
-                    canvasW: w,
-                    canvasH: h
-                });
-            }
+
             Mat4.ortho(mvp, cam.x - w/cam.zoom/2, cam.x + w/cam.zoom/2, cam.y - h/cam.zoom/2, cam.y + h/cam.zoom/2, -2000, 2000);
             
             shader.bind();
@@ -164,7 +155,7 @@ window.startSpine42 = function(canvas, gl, skelData) {
             window.spineAttachments?.draw("back", drawOne, dt);
             drawOne(model);
             window.spineAttachments?.draw("front", drawOne, dt);
-            if (window.stageCompare) window.stageCompare.draw(drawOne, dt);
+            if (window.stageCompare) window.stageCompare.draw(drawOne, dt, batcher);
             batcher.end();
             shader.unbind();
 

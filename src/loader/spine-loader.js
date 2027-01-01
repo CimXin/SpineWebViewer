@@ -13,6 +13,7 @@ let stageTextures = [];
 function releaseStage() {
     const config = window.viewerConfig;
     window.stageFrames.stop();
+    window.dispatchEvent?.(new Event("viewer-cleared"));
     config.isExporting = false;
     config.exportScene = null;
     window.eventSystem?.detach?.();
@@ -54,6 +55,7 @@ function releaseStage() {
 
 window.unloadSpine = function() {
     const config = window.viewerConfig;
+    window.spineAttachments?.remember?.();
     config.currentLoadId = (config.currentLoadId || 0) + 1;
     window.currentSpineFiles = null;
     releaseStage();
@@ -133,6 +135,7 @@ function startStage(runtime, start, source, binary, atlasText, pages) {
     document.getElementById("skin-select").style.display = "none";
     document.getElementById("skin-list").style.display = "block";
     const draw = start(canvas, gl, data);
+    window.spineInstance.atlas = atlas;
     document.getElementById("ui").style.display = "block";
     document.getElementById("controls").style.display = "flex";
     window.applyViewerColors?.();
@@ -141,6 +144,8 @@ function startStage(runtime, start, source, binary, atlasText, pages) {
     else window.refreshBoneTree?.();
     window.log(null, data.version ? "status.version" : "status.loaded", { v: data.version });
     window.stageFrames.start(draw);
+    window.dispatchEvent?.(new Event("viewer-loaded"));
+    window.spineAttachments?.resume?.();
 }
 
 function reportFailure(key, vars) {

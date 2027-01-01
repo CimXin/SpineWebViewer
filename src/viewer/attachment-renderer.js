@@ -35,7 +35,7 @@ function updatePose(player, config, step, time) {
     }
 }
 
-function placeSkeleton(skeleton, bone, config) {
+export function attachmentAxes(bone, config) {
     let { a, b, c, d } = bone;
     if (!config.followRotation) {
         const mirror = a * d - b * c < 0 ? -1 : 1;
@@ -49,6 +49,11 @@ function placeSkeleton(skeleton, bone, config) {
         b = -c;
     }
 
+    return { a, b, c, d };
+}
+
+export function placeSkeleton(skeleton, bone, config) {
+    const { a, b, c, d } = attachmentAxes(bone, config);
     // The saved world-space offset moves with the anchor without orbiting it.
     const offset = config.origin === "skeleton" ? config.originOffset : null;
     const x = bone.worldX + (offset ? offset.x + config.x : a * config.x + b * config.y);
@@ -75,7 +80,11 @@ function placeSkeleton(skeleton, bone, config) {
 }
 
 export function drawAttachments(items, layer, drawOne, dt) {
-    if (!items.length || window.viewerConfig.isExporting) return;
+    if (window.viewerConfig.isExporting) {
+        window.viewerConfig.exportScene?.drawAttachments?.(layer, drawOne);
+        return;
+    }
+    if (!items.length) return;
     const ctrl = window.animControl;
     const step = ctrl.isPlaying && !ctrl.isScrubbing ? dt : 0;
     const time = primaryTime();

@@ -1,0 +1,60 @@
+#export-settings {
+    flex: 0 0 auto;
+    display: grid;
+    gap: 9px;
+    min-width: 0;
+    font-size: 12px;
+}
+#export-settings label {
+    min-width: 0;
+    font-size: inherit;
+}
+.export-fields, .export-range, .export-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(62px, 1fr) minmax(68px, 1fr);
+    gap: 6px;
+}
+.export-range { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.export-fields label, .export-range label {
+    display: grid;
+    gap: 4px;
+}
+#export-settings input:not([type=checkbox]), #export-settings select {
+    width: 100%;
+    height: 30px;
+    min-width: 0;
+    font-size: 12px;
+    box-sizing: border-box;
+    padding: 3px 5px;
+}
+#export-options {
+    border-block: 1px solid #d0d0cb;
+    padding: 8px 0;
+}
+#export-options summary { cursor: pointer; font-weight: 650; }
+#export-options[open] summary { margin-bottom: 10px; }
+#export-options p {
+    color: #55554f;
+    line-height: 1.45;
+    margin: 6px 0 0;
+    font-size: 11px;
+}
+#export-settings .export-digits-row, #export-settings .export-batch,
+#export-settings .export-layers label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+}
+#export-settings .export-digits-row { justify-content: space-between; margin: 8px 0; }
+#export-settings #export-digits { width: 68px; }
+#export-settings:has(#export-format option[value=gif]:checked) .export-digits-row { display: none; }
+.export-layers { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 9px; }
+.export-actions { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.export-actions button { min-height: 32px; font-size: 12px; padding: 5px 3px; }
+#export-settings #export-start-button { margin: 0; min-height: 36px; padding: 7px 8px; }
+#export-summary { padding: 8px; line-height: 1.5; background: #e7e8e3; overflow-wrap: anywhere; }
+#export-modal h2 { max-width: 90vw; text-align: center; overflow-wrap: anywhere; }
+#export-cancel { background: var(--paper); color: var(--ink); padding: 6px 20px; }
+#export-cancel:hover { background: #fff; }
+#export-progress-bar { max-width: 88vw; }

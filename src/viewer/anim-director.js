@@ -182,166 +182,57 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
         try { sk.updateWorldTransform(); } catch (e2) {}
     }
 
-    // Locked when the lineup, skin, or scale changes. Playback must not read live AABBs:
-    // animated VFX make those widths pulse, which used to shove spacing and the camera every frame.
-    var layout = null;
-
-    function scaleXOf(sk) {
-        var v = sk && sk.scaleX;
-        return typeof v === "number" && isFinite(v) ? v : 1;
-    }
-
-    function readBounds(sk) {
-        if (!sk || typeof sk.getBounds !== "function") return null;
-        try {
-            var offset = { x: 0, y: 0, set: function (x, y) { this.x = x; this.y = y; } };
-            var size = { x: 0, y: 0, set: function (x, y) { this.x = x; this.y = y; } };
-            sk.getBounds(offset, size, []);
-            if (!(size.x > 1) || !isFinite(size.x) || !isFinite(offset.x)) return null;
-            return { width: size.x, centerOffset: offset.x + size.x / 2 - (sk.x || 0) };
-        } catch (e) {}
-        return null;
-    }
-
-    function dataMetrics(sk) {
-        var data = sk && sk.data;
-        if (!data || !(data.width > 1) || !isFinite(data.width)) return null;
-        var x = typeof data.x === "number" && isFinite(data.x) ? data.x : 0;
-        var sx = scaleXOf(sk);
-        if (!sx) sx = 1;
-        return { width: Math.abs(data.width * sx), centerOffset: (x + data.width / 2) * sx };
-    }
-
-    function setupProbe(sk) {
-        if (!sk || !sk.data || !window.spine || typeof spine.Skeleton !== "function") return null;
-        var probe = null;
-        try {
-            probe = new spine.Skeleton(sk.data);
-            if (sk.skin && typeof probe.setSkin === "function") {
-                try { probe.setSkin(sk.skin); } catch (e) {}
-            }
-            try {
-                if (typeof probe.setToSetupPose === "function") probe.setToSetupPose();
-                else if (typeof probe.setSlotsToSetupPose === "function") probe.setSlotsToSetupPose();
-            } catch (e2) {}
-            if (typeof sk.scaleX === "number" && isFinite(sk.scaleX)) probe.scaleX = sk.scaleX;
-            probe.x = 0;
-            probe.y = 0;
-            updateWorld(probe);
-            return readBounds(probe);
-        } catch (e3) {
-            return null;
-        }
-    }
-
-    function stableMetrics(sk) {
-        if (!sk) return { width: 180, centerOffset: 0 };
-        var probed = setupProbe(sk);
-        if (probed) return probed;
-        var fromData = dataMetrics(sk);
-        if (fromData) return fromData;
-        var live = readBounds(sk);
-        if (live) return live;
-        return { width: 180, centerOffset: 0 };
-    }
-
-    function layoutStale() {
-        var primary = skeleton();
-        if (!layout || !primary || layout.primary !== primary || layout.count !== extras.length) return true;
-        if (layout.skin !== (primary.skin || null) || layout.scaleX !== scaleXOf(primary)) return true;
-        var skins = layout.extraSkins;
-        var skels = layout.extraSkeletons;
-        var scales = layout.extraScales;
-        if (!skins || !skels || !scales || skins.length !== extras.length) return true;
-        for (var i = 0; i < extras.length; i++) {
-            var sk = extras[i] && extras[i].skeleton;
-            if (skels[i] !== (sk || null)) return true;
-            if (skins[i] !== (sk && sk.skin || null)) return true;
-            if (!scales[i] || scales[i].x !== scaleXOf(sk)) return true;
-        }
-        return false;
-    }
-
-    function captureLayout() {
-        var primary = skeleton();
-        if (!primary || !extras.length) {
-            layout = null;
-            return;
-        }
-        var cache = [];
-        function metricsFor(sk) {
-            if (!sk) return { width: 180, centerOffset: 0 };
-            var skin = sk.skin || null;
-            var sx = scaleXOf(sk);
-            for (var i = 0; i < cache.length; i++) {
-                var hit = cache[i];
-                if (hit.data === sk.data && hit.skin === skin && hit.sx === sx) return hit.metrics;
-            }
-            var metrics = stableMetrics(sk);
-            cache.push({ data: sk.data, skin: skin, sx: sx, metrics: metrics });
-            return metrics;
-        }
-        var primaryM = metricsFor(primary);
-        var maxW = primaryM.width;
-        var lastM = primaryM;
-        var extraSkins = [];
-        var extraSkeletons = [];
-        var extraScales = [];
-        for (var n = 0; n < extras.length; n++) {
-            var esk = extras[n].skeleton;
-            var measured = metricsFor(esk);
-            if (measured.width > maxW) maxW = measured.width;
-            lastM = measured;
-            extraSkeletons.push(esk || null);
-            extraSkins.push(esk && esk.skin || null);
-            extraScales.push({ x: scaleXOf(esk) });
-        }
-        var gap = Math.max(24, maxW * 0.12);
-        layout = {
-            spacing: maxW + gap,
-            centerOffset: primaryM.centerOffset || 0,
-            primaryHalf: primaryM.width / 2,
-            lastHalf: lastM.width / 2,
-            primary: primary,
-            count: extras.length,
-            skin: primary.skin || null,
-            scaleX: scaleXOf(primary),
-            extraSkins: extraSkins,
-            extraSkeletons: extraSkeletons,
-            extraScales: extraScales
-        };
+    // 仅在阵容变化或重新取景时测量初始姿势，避免动作中的粒子导致镜头抖动。
+    let layout = null;
+    let comparisonGeneration = 0;
+    function setupBounds(sk) {
+        const probe = new spine.Skeleton(sk.data);
+        if (sk.skin) probe.setSkin(sk.skin);
+        probe.setToSetupPose();
+        updateWorld(probe);
+        const offset = new spine.Vector2(), size = new spine.Vector2();
+        probe.getBounds(offset, size, []);
+        if (size.x > 0 && size.y > 0) return { x: offset.x, y: offset.y, width: size.x, height: size.y };
+        const { x, y, width, height } = sk.data;
+        if (width > 0 && height > 0) return { x: x || 0, y: y || 0, width, height };
+        return { x: -90, y: -90, width: 180, height: 180 };
     }
 
     function ensureLayout() {
-        if (layoutStale()) captureLayout();
+        const primary = skeleton();
+        if (layout && layout.skin === primary.skin) return layout;
+        const first = setupBounds(primary);
+        let right = first.x + first.width;
+        let bottom = first.y, top = first.y + first.height;
+        const offsets = [];
+        for (const extra of extras) {
+            const box = setupBounds(extra.skeleton);
+            const gap = Math.max(24, Math.min(first.width, box.width) * 0.12);
+            offsets.push(right + gap - box.x);
+            right += gap + box.width;
+            bottom = Math.min(bottom, box.y);
+            top = Math.max(top, box.y + box.height);
+        }
+        layout = {
+            skin: primary.skin, offsets,
+            bounds: { x: first.x, y: bottom, width: right - first.x, height: top - bottom },
+        };
         return layout;
     }
-
-    function stageView(canvasW) {
-        var left = 378;
-        var right = (canvasW || window.innerWidth) - 332;
-        var panel = document.getElementById("file-panel");
-        var inspector = document.getElementById("ui");
-        if (panel) {
-            var pr = panel.getBoundingClientRect();
-            if (pr.width > 40) left = pr.right + 8;
-        }
-        if (inspector && inspector.style.display !== "none") {
-            var ir = inspector.getBoundingClientRect();
-            if (ir.width > 40) right = ir.left - 8;
-        }
-        if (right < left + 80) right = left + 80;
-        return { left: left, right: right, width: right - left, centerX: (left + right) / 2 };
-    }
-
     function pushExtra(item) {
         if (extras.length >= 4) extras.shift().dispose?.();
         extras.push(item);
+        window.stageCompare.selected = extras.length - 1;
+        window.stageCompare.relock();
         refreshStage();
     }
 
     function refreshStage() {
         window.animControl?.invalidate?.();
+        extras.forEach((extra, i) => {
+            if (extra.clone) extra.label = t("stage.copy", { n: i + 1 });
+        });
+        window.compareTools?.refresh();
         var el = document.getElementById("stage-list");
         if (!el) return;
         el.replaceChildren();
@@ -375,8 +266,14 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 btn.onclick = function () {
                     extras.splice(index, 1);
                     extra.dispose?.();
-                    layout = null;
-                    refreshStage();
+                    const stage = window.stageCompare;
+                    if (index < stage.selected) stage.selected--;
+                    stage.selected = Math.max(0, Math.min(stage.selected, extras.length - 1));
+                    if (!extras.length) stage.clear();
+                    else {
+                        stage.relock();
+                        refreshStage();
+                    }
                 };
                 row.appendChild(label);
                 row.appendChild(sel);
@@ -387,20 +284,17 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
     }
 
     function makeSkeleton(data) {
-        var sk = new spine.Skeleton(data);
-        try { sk.setToSetupPose(); } catch (e) {}
-        var primary = skeleton();
-        if (primary && primary.data === data && primary.skin && typeof sk.setSkin === "function") {
-            try { sk.setSkin(primary.skin); } catch (e2) {}
-        }
+        const sk = new spine.Skeleton(data);
+        const primary = skeleton();
+        if (primary.data === data && primary.skin) sk.setSkin(primary.skin);
+        sk.setToSetupPose();
         updateWorld(sk);
-        var animState = new spine.AnimationState(new spine.AnimationStateData(data));
-        var names = animationNames(data);
-        var anim = names.length ? names[0] : "";
-        if (anim) {
-            try { animState.setAnimation(0, anim, true); } catch (e3) {}
-        }
-        return { skeleton: sk, state: animState, anim: anim };
+        const animState = new spine.AnimationState(new spine.AnimationStateData(data));
+        const names = animationNames(data);
+        const selected = document.getElementById("anim-select")?.value;
+        const anim = names.includes(selected) ? selected : names[0] || "";
+        if (anim) animState.setAnimation(0, anim, loopFor());
+        return { skeleton: sk, state: animState, anim };
     }
 
     function onComplete(entry) {
@@ -553,51 +447,54 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
     window.animDirector = api;
 
     window.stageCompare = {
-        clear: function () {
+        presentation: "side",
+        sync: "time",
+        opacity: 0.5,
+        selected: 0,
+        get items() { return extras; },
+        visibleExtras() {
+            if (this.presentation === "side") return extras;
+            if (this.presentation === "overlay" && !this.opacity) return [];
+            return extras.length ? [extras[this.selected]] : [];
+        },
+        clear() {
+            ++comparisonGeneration;
+            const hadItems = extras.length > 0;
             for (const extra of extras) extra.dispose?.();
             extras = [];
             layout = null;
-            this._spacing = 0;
-            this._cam = null;
-            this._savedCam = null;
+            this.selected = 0;
+            this.presentation = "side";
+            this.compositor = null;
+            window.compareTools?.release();
+            if (hadItems) window.stageCamera?.fit();
             refreshStage();
         },
-        relock: function () {
+        relock() {
             layout = null;
+            if (this.presentation === "side" && extras.length) window.stageCamera?.fit();
+            window.animControl?.invalidate?.();
         },
-        beforeDraw: function (cam) {
-            this._cam = null;
-            this._savedCam = null;
-            var primary = skeleton();
-            if (!primary || !extras.length) return;
-            if (window.viewerConfig && window.viewerConfig.isExporting) return;
-            var locked = ensureLayout();
-            var spacing = locked && locked.spacing > 1 ? locked.spacing : 180;
-            this._spacing = spacing;
-            if (!cam || !(cam.zoom > 0)) return;
-            var canvasW = cam.canvasW || window.innerWidth;
-            var view = stageView(canvasW);
-            var primaryHalf = locked ? locked.primaryHalf : spacing / 2;
-            var lastHalf = locked ? locked.lastHalf : spacing / 2;
-            var centerOffset = locked ? locked.centerOffset : 0;
-            var span = extras.length * spacing + primaryHalf + lastHalf;
-            var fit = span > 1 ? (view.width * 0.92) / span : cam.zoom;
-            var zoom = cam.zoom;
-            if (fit > 0.05 && fit < zoom) zoom = fit;
-            var mid = (primary.x || 0) + centerOffset + (extras.length * spacing) / 2;
-            var pixelBias = view.centerX - canvasW / 2;
-            this._savedCam = { x: cam.x, zoom: cam.zoom };
-            this._cam = cam;
-            cam.zoom = zoom;
-            cam.x = mid - pixelBias / zoom;
+        fit(view, canvas, home) {
+            if (!extras.length || this.presentation !== "side") return home;
+            const bounds = ensureLayout().bounds;
+            const primary = skeleton();
+            const aligned = { ...bounds, x: bounds.x + primary.x, y: bounds.y + primary.y };
+            return window.stageMetrics.home(aligned, aligned, view, canvas);
         },
-        afterDraw: function () {
-            if (this._cam && this._savedCam) {
-                this._cam.x = this._savedCam.x;
-                this._cam.zoom = this._savedCam.zoom;
-            }
-            this._cam = null;
-            this._savedCam = null;
+        setPresentation(next) {
+            if (next === this.presentation) return;
+            const needsFit = this.presentation === "side" || next === "side";
+            this.presentation = next;
+            if (next === "side") window.compareTools?.release();
+            if (needsFit) window.stageCamera?.fit();
+            window.animControl?.invalidate?.();
+        },
+        afterDraw() {
+            if (!this.compositor) return;
+            const display = this.compositor;
+            this.compositor = null;
+            display.present(this.presentation, this.opacity);
         },
         addClone: function () {
             var sk = skeleton();
@@ -606,15 +503,8 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 return;
             }
             var made = makeSkeleton(sk.data);
-            var chosen = document.getElementById("anim-select");
-            if (chosen && chosen.value && made.state) {
-                try {
-                    var entry = made.state.setAnimation(0, chosen.value, true);
-                    made.anim = chosen.value;
-                    if (entry) entry.loop = true;
-                } catch (e) {}
-            }
-            made.label = t("stage.copy", { n: extras.length + 1 });
+            made.clone = true;
+            made.atlas = window.spineInstance?.atlas;
             pushExtra(made);
         },
         addFromList: async function (index) {
@@ -629,15 +519,17 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 this.addClone();
                 return;
             }
+            const generation = comparisonGeneration;
             var asset;
             try {
                 asset = await loadExtraAsset(group);
-                if (groups !== window.spineFileGroups) {
+                if (generation !== comparisonGeneration || groups !== window.spineFileGroups) {
                     asset.dispose();
                     return;
                 }
                 var made = makeSkeleton(asset.data);
                 made.dispose = asset.dispose;
+                made.atlas = asset.atlas;
                 made.label = group.displayName || group.name;
                 pushExtra(made);
             } catch (e) {
@@ -647,61 +539,38 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 if (window.log) window.log(t("stage.fail", { msg: msg }), "stage.fail", { msg: msg });
             }
         },
-        draw: function (drawOne, dt) {
-            if (!extras.length || typeof drawOne !== "function") return;
-            if (window.viewerConfig && window.viewerConfig.isExporting) return;
-            var primary = skeleton();
-            var ctrl = window.animControl;
-            // 副本可以选择不同动作，但统一采样主轨当前显示的秒数。
-            // 包括刚加入的副本、暂停定位、倒放以及逐帧操作。
-            const time = ctrl.currentTime;
-            if (layoutStale()) captureLayout();
-            var spacing = layout && layout.spacing > 1 ? layout.spacing : (this._spacing > 1 ? this._spacing : 180);
-            this._spacing = spacing;
-            var base = primary ? (primary.x || 0) : 0;
-            var y = primary ? (primary.y || 0) : 0;
-            for (var i = 0; i < extras.length; i++) {
-                var extra = extras[i];
-                var sk = extra.skeleton;
-                if (!sk) continue;
-                try {
-                    if (extra.state) {
-                        extra.state.update(0);
-                        const track = extra.state.getCurrent(0);
-                        if (track) {
-                            track.loop = loopFor();
-                            track.trackTime = time;
-                        }
-                        extra.state.apply(sk);
-                    }
-                    sk.y = y;
-                    sk.x = base + (i + 1) * spacing;
-                    updateWorld(sk);
-                    drawOne(sk);
-                } catch (e) {}
+        draw(drawOne, dt, batcher) {
+            if (!extras.length || window.viewerConfig.isExporting) return;
+            const primary = skeleton();
+            const ctrl = window.animControl;
+            const side = this.presentation === "side";
+            const offsets = side ? ensureLayout().offsets : null;
+            if (!side) {
+                // flush 必须早于拷贝，否则同一贴图的主、副本会被合进同一批。
+                batcher.flush();
+                this.compositor = window.compareTools.capture(window.spineInstance.gl);
+                if (!this.compositor) return;
+            }
+            const active = side ? extras : [extras[this.selected]];
+            for (let i = 0; i < active.length; i++) {
+                const { skeleton: sk, state } = active[i];
+                const independent = this.sync === "independent";
+                state.update(independent && ctrl.isPlaying && !ctrl.isScrubbing ? dt : 0);
+                const track = state.getCurrent(0);
+                if (track) {
+                    track.loop = independent || loopFor();
+                    if (this.sync === "progress") {
+                        track.trackTime = ctrl.duration ? ctrl.currentTime / ctrl.duration * track.animation.duration : 0;
+                    } else if (!independent) track.trackTime = ctrl.currentTime;
+                }
+                state.apply(sk);
+                sk.y = primary.y;
+                sk.x = primary.x + (side ? offsets[i] : 0);
+                updateWorld(sk);
+                drawOne(sk);
             }
         }
     };
-
-    function installResetHook() {
-        var assigned = window.resetView;
-        function wrapped() {
-            if (typeof assigned === "function" && assigned !== wrapped) assigned.apply(this, arguments);
-            if (window.stageCompare && window.stageCompare.relock) window.stageCompare.relock();
-        }
-        try {
-            Object.defineProperty(window, "resetView", {
-                configurable: true,
-                enumerable: true,
-                get: function () { return wrapped; },
-                set: function (fn) {
-                    if (fn === wrapped) return;
-                    assigned = fn;
-                }
-            });
-        } catch (e) {}
-    }
-
     function bind() {
         var modeEl = document.getElementById("play-mode");
         if (modeEl) modeEl.addEventListener("change", function () { api.setMode(modeEl.value); });
@@ -713,7 +582,7 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
         if (setupBtn) setupBtn.addEventListener("click", function () { api.setupPose(); });
     }
 
-    installResetHook();
+    // 归位和窗口缩放由统一的 stageCamera.fit 负责。
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
     else bind();
 })();

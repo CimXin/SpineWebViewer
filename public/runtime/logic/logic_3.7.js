@@ -118,16 +118,7 @@ function render37(delta) {
         const model = window.animControl.applyFrame(skeleton, animationState, delta);
         
         shader.bind();
-        if (window.stageCompare && window.stageCompare.beforeDraw) {
-            window.stageCompare.beforeDraw({
-                get x() { return camX; },
-                set x(v) { camX = v; },
-                get zoom() { return camZoom; },
-                set zoom(v) { camZoom = v; },
-                canvasW: w,
-                canvasH: h
-            });
-        }
+
         mvp.ortho2d(camX - w/2/camZoom, camY - h/2/camZoom, w/camZoom, h/camZoom);
         shader.setUniform4x4f(spine.webgl.Shader.MVP_MATRIX, mvp.values);
         shader.setUniformi(spine.webgl.Shader.SAMPLER, 0);
@@ -141,7 +132,7 @@ function render37(delta) {
         window.spineAttachments?.draw("back", drawOne, delta);
         drawOne(model);
         window.spineAttachments?.draw("front", drawOne, delta);
-        if (window.stageCompare) window.stageCompare.draw(drawOne, delta);
+        if (window.stageCompare) window.stageCompare.draw(drawOne, delta, batcher);
         batcher.end();
         shader.unbind();
 
