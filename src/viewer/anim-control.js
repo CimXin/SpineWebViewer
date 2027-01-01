@@ -12,10 +12,14 @@ window.animControl = {
         this.lastFrame = null;
     },
 
+    invalidate() {
+        window.stageFrames?.invalidate();
+    },
+
     // 限帧只影响下次绘制时机。动画增量始终从实际绘制的上一帧算起。
     nextDelta(now) {
         const { targetFps, speed, isExporting } = window.viewerConfig;
-        if (isExporting) {
+        if (isExporting || !this.isPlaying || this.isScrubbing) {
             this.resetClock();
             return 0;
         }
@@ -57,6 +61,7 @@ window.animControl = {
         } else {
             skeleton.updateWorldTransform();
         }
+        if (!isExporting) window.effectSystem?.syncFrame?.(skeleton, playing ? dt : 0);
         return skeleton;
     },
 
@@ -68,6 +73,8 @@ window.animControl = {
 
     togglePlay() {
         this.isPlaying = !this.isPlaying;
+        this.resetClock();
+        this.invalidate();
         if (this.isPlaying) {
             this.releaseHold();
             // 初始姿势会清空所有轨道，单动画素材无法通过切换选项重新播放。
@@ -81,11 +88,14 @@ window.animControl = {
     releaseHold() {
         this.isScrubbing = false;
         this.targetTime = -1;
+        this.invalidate();
     },
 
     pauseForStep() {
         if (!this.isPlaying) return;
         this.isPlaying = false;
+        this.resetClock();
+        this.invalidate();
         document.getElementById("btn-play").innerText = "▶";
     },
 
@@ -96,6 +106,7 @@ window.animControl = {
         track.trackTime = track.reverse ? this.duration - time : time;
         this.targetTime = this.isScrubbing ? track.trackTime : -1;
         this.updateUI(time, this.duration);
+        this.invalidate();
     },
 
     step(direction) {
@@ -124,7 +135,16 @@ window.animControl = {
     }
 };
 
-document.addEventListener("visibilitychange", () => window.animControl.resetClock());
+document.addEventListener("visibilitychange", () => {
+    window.animControl.resetClock();
+    if (!document.hidden) window.animControl.invalidate();
+});
+// 覆盖面板内的换皮、颜色、调试复选框等同步修改；同一帧多次操作只重绘一次。
+for (const type of ["click", "input", "change"]) {
+    document.addEventListener(type, () => window.animControl.invalidate(), true);
+}
+window.addEventListener?.("resize", () => window.stageCamera.resize());
+window.visualViewport?.addEventListener("resize", () => window.stageCamera.resize());
 document.getElementById("bg-color").addEventListener("input", e => window.setBgColor(e.target.value));
 
 timeline.addEventListener("pointerdown", () => { window.animControl.isScrubbing = true; });

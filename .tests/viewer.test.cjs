@@ -50,6 +50,23 @@ test("远程资源显式查询串优先，普通相对地址继承入口查询�
     assert.equal(page.resolveAtlasPageUrl(base, "hero.png"), "https://example.org/a/hero.png?ts=10");
 });
 
+test("多页纹理分批解码，乱序完成后仍按图集顺序绑定", async () => {
+    const page = context();
+    const pending = new Map();
+    page.URL = { createObjectURL: f => f.name, revokeObjectURL: url => pending.delete(url) };
+    page.Image = class { set src(name) { this.name = name; pending.set(name, this); } };
+    run(page, "loader/atlas-pages");
+    const names = Array.from({ length: 6 }, (_, i) => i + ".png");
+    const loading = page.loadAtlasPageImages(names.map(n => file(n)), names.map(n => n + "\nsize: 4,4\n").join("\n"));
+    assert.equal(pending.size, 4);
+    for (const image of [...pending.values()].reverse()) image.onload();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(pending.size, 2);
+    for (const image of [...pending.values()].reverse()) image.onload();
+    assert.deepEqual(Array.from(await loading, p => p.image.name), names);
+    assert.equal(pending.size, 0);
+});
+
 test("追加时跳过重复素材，单独更新贴图仍可导入，清空后丢弃未完成的读取", async () => {
     const page = context();
     run(page, "loader/atlas-pages", "files/file-handler");

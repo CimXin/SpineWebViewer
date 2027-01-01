@@ -88,6 +88,7 @@ async function createPage() {
     });
     page.self = page.window = page;
     vm.runInContext(read("src/state/globals.js"), page);
+    vm.runInContext(read("src/viewer/stage.js"), page);
     vm.runInContext(read("src/loader/atlas-pages.js"), page);
     page.readAtlasPagesOrReport = async () => [{ name: "demo.png", image: { width: 8, height: 8 } }];
     const loader = read("src/loader/spine-loader.js").replace(/^import .+/m, "").replace("export function", "function");
@@ -147,7 +148,7 @@ for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
         });
         await page.loadSpineGroup(group);
         assert.deepEqual(alerts, []);
-        page.animControl = { nextDelta: () => 0, applyFrame: skeleton => skeleton };
+        page.animControl = { isPlaying: true, nextDelta: () => 0, applyFrame: skeleton => skeleton };
         const gl = page.spineInstance.gl;
         const { ONE, SRC_ALPHA, DST_COLOR, ONE_MINUS_SRC_ALPHA: invA, ONE_MINUS_SRC_COLOR: invRGB } = gl;
         // 各版特殊混合系数不同，按原运行时逐项对照。
@@ -174,53 +175,143 @@ for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
     });
 }
 
-test("4.0/4.1 初始取景与归位使用静态姿势，原点特效保持原始尺寸，空骨架不偏移", async () => {
+test("六版初始取景与归位使用首帧边界，原点特效保持原始尺寸，空骨架不偏移", async () => {
     const { page, alerts, nodes } = await createPage();
     page.innerWidth = 1920;
     page.innerHeight = 855;
-    for (const version of ["4.0", "4.1"]) {
+    for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
         for (const [width, height, x, y] of [
             [48, 32, 0, 0], [1800, 2200, 30, 1300], [20000, 600, -80, 10], [0, 0, 0, 0],
         ]) {
             const group = files(version);
             if (width) {
-                group[1].text += "fx\n  bounds: 0,0,8,8\n";
+                group[1].text += "fx\n  rotate: false\n  xy: 0,0\n  size: 8,8\n  orig: 8,8\n  offset: 0,0\n  index: -1\n";
+                const attachments = { slot: { fx: { width, height } } };
                 group[0].text = JSON.stringify({
                     skeleton: { spine: version + ".99" }, bones: [{ name: "root", x, y }],
                     slots: [{ name: "slot", bone: "root", attachment: "fx" }],
-                    skins: [{ name: "default", attachments: { slot: { fx: { width, height } } } }],
+                    skins: version === "3.6" || version === "3.7" ? { default: attachments } : [{ name: "default", attachments }],
                 });
             }
             await page.loadSpineGroup(group);
             assert.deepEqual(alerts, []);
-            const { skeleton, renderer: { camera } } = page;
+            const { skeleton, stageCamera } = page;
             function checkView() {
+                const camera = stageCamera.read();
                 assert.equal(skeleton.x, 0);
                 assert.equal(skeleton.y, 0);
-                assert.equal(Number(nodes.posY.value), 0);
-                assert.ok(Math.abs(camera.position.x - x) < 0.001);
-                assert.ok(Math.abs(camera.position.y - y) < 0.001);
+                assert.ok(Math.abs(Number(nodes.posY.value) - (version === "4.2" ? y : 0)) < 0.001);
+                assert.ok(Math.abs(camera.x - x) < 0.001);
+                assert.ok(Math.abs(camera.y - y) < 0.001);
                 if (height <= 32) {
                     assert.equal(camera.zoom, 1);
                 } else {
-                    const fill = Math.max(width / nodes.canvas.width, height / nodes.canvas.height) / camera.zoom;
+                    const fill = Math.max(width / nodes.canvas.width, height / nodes.canvas.height) * camera.zoom;
                     assert.ok(Math.abs(fill - 0.8) < 0.001);
                 }
             }
             checkView();
-            const initialZoom = camera.zoom;
+            const initialZoom = stageCamera.read().zoom;
             nodes.canvas.onwheel({ deltaY: -1 });
-            assert.ok(camera.zoom < initialZoom);
+            assert.ok(stageCamera.read().zoom > initialZoom);
             skeleton.x = 96;
             skeleton.y = 107;
             skeleton.bones[0].x += 250;
-            skeleton.updateWorldTransform();
-            camera.position.x = -400;
-            camera.zoom = 0.2;
+            skeleton.updateWorldTransform(page.spine.Physics?.pose);
+            stageCamera.write({ x: -400, zoom: 0.2 });
             page.resetView();
             checkView();
         }
     }
+});
+
+test("六版暂停后不保持 RAF，操作合并成一次刷新，恢复时不累计暂停的时间", async () => {
+    const { page, frames, nodes, alerts } = await createPage();
+    const listeners = {};
+    page.document.addEventListener = (type, listener) => { listeners[type] = listener; };
+    page.animDirector = { tick() {}, attach() {} };
+    for (const id of ["timeline", "time-text", "btn-play", "bg-color"]) nodes[id] = { addEventListener() {} };
+    vm.runInContext(read("src/viewer/anim-control.js"), page);
+    const ctrl = page.animControl;
+    function paint(time) {
+        const id = page.viewerConfig.animRequestId;
+        assert.equal(frames.size, 1);
+        const callback = frames.get(id);
+        frames.delete(id);
+        callback(time);
+    }
+    for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
+        const group = files(version);
+        const data = JSON.parse(group[0].text);
+        data.animations.idle = { bones: { root: { translate: [{ time: 0 }, { time: 2, x: 8 }] } } };
+        group[0].text = JSON.stringify(data);
+        await page.loadSpineGroup(group);
+        assert.deepEqual(alerts, []);
+        const track = page.animationState.getCurrent(0);
+        ctrl.pauseForStep();
+        paint(0);
+        assert.equal(frames.size, 0);
+        ctrl.seek(0.25);
+        ctrl.seek(1.25);
+        listeners.change();
+        paint(1);
+        assert.equal(page.skeleton.bones[0].x, 5);
+        assert.equal(frames.size, 0);
+        nodes.canvas.onwheel({ deltaY: -1 });
+        listeners.click();
+        paint(2);
+        assert.equal(frames.size, 0);
+        ctrl.togglePlay();
+        paint(60000);
+        assert.equal(track.trackTime, 1.25);
+        paint(60050);
+        assert.ok(Math.abs(track.trackTime - 1.3) < 1e-5);
+        ctrl.step(1);
+        paint(60051);
+        assert.equal(frames.size, 0);
+        const held = track.trackTime;
+        Object.assign(page.viewerConfig, {
+            isExporting: true, exportScene: { skeleton: page.skeleton, state: page.animationState },
+        });
+        ctrl.invalidate();
+        paint(60052);
+        paint(60053);
+        page.viewerConfig.isExporting = false;
+        ctrl.invalidate();
+        paint(60054);
+        assert.equal(frames.size, 0);
+        assert.equal(track.trackTime, held);
+        ctrl.togglePlay();
+        const late = frames.get(page.viewerConfig.animRequestId);
+        page.unloadSpine();
+        late(90000);
+        assert.equal(frames.size, 0);
+    }
+});
+
+test("可见区域取景避开左右面板和底栏，手动调镜头后缩放窗口保留镜头", async () => {
+    const { page, nodes } = await createPage();
+    page.innerWidth = 1600;
+    page.innerHeight = 900;
+    nodes["file-panel"].getBoundingClientRect = () => ({ width: 300, right: 320 });
+    nodes.ui.getBoundingClientRect = () => ({ width: 400, left: 1200 });
+    nodes.controls.getBoundingClientRect = () => ({ height: 130, top: 750 });
+    const group = files("3.8");
+    group[0].text = JSON.stringify({
+        skeleton: { spine: "3.8.99", x: -550, y: 0, width: 1100, height: 1500 },
+        bones: [{ name: "root" }],
+    });
+    await page.loadSpineGroup(group);
+    nodes.canvas.getBoundingClientRect = () => ({ width: 1600, height: 900, left: 0, top: 0 });
+    const camera = page.stageCamera;
+    const center = camera.worldAt(760, 375);
+    assert.equal(center.x, 0);
+    assert.equal(center.y, 750);
+    assert.equal(camera.read().zoom, 0.4);
+    camera.write({ x: 123, zoom: 2 });
+    camera.resize();
+    assert.equal(camera.read().x, 123);
+    assert.equal(camera.read().zoom, 2);
 });
 
 test("旧文件、运行时和贴图晚到时均不能覆盖当前选择或启动第二个渲染循环", async () => {

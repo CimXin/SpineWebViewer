@@ -85,3 +85,39 @@ test("启动失败时提示刷新并继续阻止浏览器打开拖入的文件",
     await flush();
     assert.equal(loads.length, 0);
 });
+
+test("大目录在读取前过滤无关文件，子目录共享并发上限并跳过坏文件", async () => {
+    const { page } = createPage();
+    vm.runInContext(read("src/files/file-handler.js"), page);
+    const warnings = [];
+    let peak = 0, pending = 0, calls = 0;
+    page.t = (key, args) => args?.paths || key;
+    page.alert = msg => warnings.push(msg);
+    page.renderSpineFileList = page.loadSpineGroup = page.log = () => {};
+    page.readFileAsText = async () => "";
+    function entry(name) {
+        return { name, isFile: true, file(ok, fail) {
+            calls++;
+            peak = Math.max(peak, ++pending);
+            setImmediate(() => {
+                pending--;
+                if (name === "bad.atlas") fail(new Error("denied"));
+                else ok({ name });
+            });
+        } };
+    }
+    const folders = Array.from({ length: 12 }, (_, i) => ({
+        name: "child" + i, isDirectory: true,
+        createReader() {
+            const children = files("hero").map(file => entry(file.name));
+            return { readEntries: ok => ok(children.splice(0, 2)) };
+        },
+    }));
+    const ignored = Array.from({ length: 1000 }, (_, i) => entry(i + ".txt"));
+    const groups = await page.handleFiles([], [...ignored, ...folders, entry("bad.atlas")]);
+    assert.equal(calls, 37);
+    assert.ok(peak <= 8 && peak > 1);
+    assert.equal(groups.length, 12);
+    assert.equal(groups[0].displayName, "child0/hero");
+    assert.deepEqual(warnings, ["bad.atlas"]);
+});

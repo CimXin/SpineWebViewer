@@ -45,6 +45,7 @@ function setup(t, version) {
         getParameter: () => [4096, 4096], isContextLost: () => false,
         get drawingBufferWidth() { return canvas.width; },
         get drawingBufferHeight() { return canvas.height; },
+        readPixels(x, y, w, h, format, type, pixels) { pixels.fill(0); },
     };
     const camera = { position: { x: 7, y: 9 }, zoom: 0.7, viewportWidth: 800, viewportHeight: 600, update() {} };
     const ortho = version === "4.0" || version === "4.1";
@@ -56,6 +57,20 @@ function setup(t, version) {
     global.document = {
         addEventListener() {},
         getElementById: id => elements[id] || { addEventListener() {} },
+        createElement(tag) {
+            assert.equal(tag, "canvas");
+            return {
+                getContext() { return {
+                    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+                    putImageData: image => { this.pixels = image.data; },
+                }; },
+                toBlob(done, type) {
+                    assert.equal(type, "image/png");
+                    assert.deepEqual([this.width, this.height], [canvas.width, canvas.height]);
+                    canvas.toBlob(done, this.pixels);
+                },
+            };
+        },
     };
     vm.runInNewContext(read("src/viewer/anim-control.js"), { window, document });
     const ctrl = window.animControl;
@@ -120,6 +135,29 @@ for (const version of ["3.6", "3.7", "3.8", "4.0", "4.1", "4.2"]) {
             ["A_WALK_2/A_WALK_2_001.png", [120 * scale, 42 * scale, 1 / 30], zoom],
         ]);
         assertRestored();
+    });
+
+    test("Spine " + version + " PNG 翻转帧缓冲并恢复半透明像素的原色", async t => {
+        const { exportSequence } = await import("../src/export/export-manager.js");
+        const { folder, elements, gl, files } = setup(t, version);
+        elements["export-batch"].checked = false;
+        // 直通和预乘纹理经过混合后，帧缓冲均为预乘颜色。
+        gl.readPixels = (x, y, w, h, format, type, pixels) => {
+            pixels.set([1, 0, 1, 1, 0, 0, 0, 0]);
+            pixels.set([128, 128, 128, 128, 24, 48, 12, 64, 17, 81, 227, 255], (h - 1) * w * 4);
+        };
+        elements.canvas.toBlob = (done, pixels) => {
+            const row = (elements.canvas.height - 1) * elements.canvas.width * 4;
+            done([...pixels.slice(0, 12), ...pixels.slice(row, row + 8)]);
+        };
+        for (const pma of [false, true]) {
+            window.viewerConfig.pmaEnabled = pma;
+            await exportSequence(folder, "png");
+            assert.deepEqual(files.at(-1)[1], [
+                255, 255, 255, 128, 96, 191, 48, 64, 17, 81, 227, 255,
+                255, 0, 255, 1, 0, 0, 0, 0,
+            ]);
+        }
     });
 }
 

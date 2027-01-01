@@ -169,10 +169,13 @@ async function loadAtlasPageImages(files, atlasText) {
         err.missingPages = missing;
         throw err;
     }
-    var pages = [];
-    for (i = 0; i < pairs.length; i++) {
-        var image = await loadImageElement(pairs[i].file);
-        pages.push({ name: pairs[i].name, file: pairs[i].file, image: image });
+    // 小批解码，完成顺序不影响页名、纹理和区域的对应关系。
+    const pages = [];
+    for (let start = 0; start < pairs.length; start += 4) {
+        const batch = pairs.slice(start, start + 4);
+        pages.push(...await Promise.all(batch.map(async pair => ({
+            ...pair, image: await loadImageElement(pair.file)
+        }))));
     }
     return pages;
 }

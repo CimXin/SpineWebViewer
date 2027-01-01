@@ -20,6 +20,40 @@ function uniqueName(name, used) {
     return candidate;
 }
 
+// 透明底上混合后的 RGB 已包含透明度，即使源贴图为直通格式也是如此。
+// 舞台的 WebGL 上下文标记为 premultipliedAlpha:false，直接 toBlob 会把暗下来的 RGB 当成原色。
+function pngEncoder(gl, width, height) {
+    const output = document.createElement("canvas");
+    output.width = width;
+    output.height = height;
+    const ctx = output.getContext("2d");
+    if (!ctx) throw new Error(window.t("export.encodeFailed"));
+    const image = ctx.createImageData(width, height);
+    const rgba = image.data;
+    // 复用一份帧缓冲和一行暂存。readPixels 自下而上，ImageData 自上而下。
+    const pixels = new Uint8Array(rgba.buffer);
+    const stride = width * 4;
+    const row = new Uint8Array(stride);
+    return () => {
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        for (let top = 0, bottom = pixels.length - stride; top < bottom; top += stride, bottom -= stride) {
+            row.set(pixels.subarray(top, top + stride));
+            pixels.copyWithin(top, bottom, bottom + stride);
+            pixels.set(row, bottom);
+        }
+        for (let i = 0; i < rgba.length; i += 4) {
+            const alpha = rgba[i + 3];
+            if (!alpha || alpha === 255) continue;
+            const factor = 255 / alpha;
+            rgba[i] *= factor;
+            rgba[i + 1] *= factor;
+            rgba[i + 2] *= factor;
+        }
+        ctx.putImageData(image, 0, 0);
+        return new Promise(resolve => output.toBlob(resolve, "image/png"));
+    };
+}
+
 async function writeOutput(directory, name, data) {
     if (!data) throw new Error(window.t("export.encodeFailed"));
     const handle = await directory.getFileHandle(name, { create: true });
@@ -158,6 +192,7 @@ export async function exportSequence(rootDirHandle, format) {
     config.isExporting = true;
     Object.assign(ctrl, { isScrubbing: true, targetTime: 0 });
     try {
+        ctrl.invalidate?.();
         for (const [index, animation] of animations.entries()) {
             checkActive();
             const name = uniqueName(animation.name, used);
@@ -198,9 +233,10 @@ export async function exportSequence(rootDirHandle, format) {
             if (format === "png") {
                 // 创建失败必须中止，回退到根目录会让多段动画写入同一文件。
                 const directory = batch ? await rootDirHandle.getDirectoryHandle(name, { create: true }) : rootDirHandle;
+                const encode = pngEncoder(gl, w, h);
                 for (let i = 0; i < count; i++) {
                     await render(i);
-                    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+                    const blob = await encode();
                     checkActive();
                     await writeOutput(directory, filePrefix + "_" + String(i).padStart(digits, "0") + ".png", blob);
                 }
@@ -228,6 +264,7 @@ export async function exportSequence(rootDirHandle, format) {
             canvas.width = width;
             canvas.height = height;
             camera.restore();
+            ctrl.invalidate?.();
         }
     }
 }

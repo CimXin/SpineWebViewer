@@ -63,15 +63,7 @@ window.eventSystem = {
         document.getElementById('event-log')?.replaceChildren(line);
 
         if (this.showToasts) this.showToast(name);
-        const effects = window.effectSystem;
-        const bound = effects?.bindings[name];
-        if (!window.skeleton || !bound?.length) return;
-        // 同一事件重播时替换上次触发的特效，保留其它事件和预览实例。
-        effects.activeEffects = effects.activeEffects.filter(inst => inst.sourceEvent !== name);
-        for (const item of typeof bound === 'string' ? [bound] : bound) {
-            const { id, zIndex = 1, maxLoop = 1 } = typeof item === 'string' ? { id: item } : item;
-            effects.play(id, window.skeleton.x, window.skeleton.y, zIndex, { maxLoop, sourceEvent: name });
-        }
+        // 绑定特效由 effectSystem.syncFrame 按轨道时间采样，回拖时无需重发事件。
     },
     showToast: function(text) {
         const container = document.getElementById('canvas-wrapper');

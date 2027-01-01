@@ -15,6 +15,20 @@ function drawEffectFrame(ctx, effect, index, thumbnail = false) {
         ctx.drawImage(image, sx, sy, w, h, -w / 2, -h + 20, w, h);
     }
 }
+
+// 每个动画只收集一次事件，切换文件后允许动画数据自动回收。
+const eventFrames = new WeakMap();
+function animationEvents(animation) {
+    if (!eventFrames.has(animation)) {
+        const events = [];
+        for (const timeline of animation.timelines) {
+            if (timeline.events) events.push(...timeline.events);
+        }
+        eventFrames.set(animation, events);
+    }
+    return eventFrames.get(animation);
+}
+
 window.effectSystem = {
     effects: Object.create(null), // { 'boom': { frames: [], fps: 30 } }
     bindings: Object.create(null), // { 'footstep': 'boom' }
@@ -274,6 +288,7 @@ window.effectSystem = {
                     inp.value = val; // 格式化回填
                     eff[key] = val;
                     slider.value = val;
+                    window.animControl?.invalidate?.();
                 };
                 
                 // 防止点击输入框触发折叠等冒泡
@@ -284,6 +299,7 @@ window.effectSystem = {
                     const val = parseFloat(slider.value);
                     eff[key] = val;
                     inp.value = val;
+                    window.animControl?.invalidate?.();
                 };
                 // 防止点击滑块触发折叠
                 slider.onclick = (e) => e.stopPropagation();
@@ -360,6 +376,7 @@ window.effectSystem = {
     
     // 4. 刷新绑定列表 UI (多重绑定版)
     refreshBindList: function() {
+        window.animControl?.invalidate?.();
         const list = document.getElementById('effect-bind-list');
         list.innerHTML = "";
 
@@ -557,7 +574,7 @@ window.effectSystem = {
                     this.bindings[evtName] = boundEffects;
                     
                     // 清理残留
-                    this.stopBinding(evtName, effObj.id);
+                    window.animControl?.invalidate?.();
                 };
 
                 pBtnMinus.onclick = (e) => {
@@ -602,7 +619,7 @@ window.effectSystem = {
                         this.bindings[evtName] = boundEffects;
                         
                         // 清理
-                        this.stopBinding(evtName, effObj.id);
+                        window.animControl?.invalidate?.();
                     }
                 };
 
@@ -630,7 +647,6 @@ window.effectSystem = {
                     // 直接使用 realIndex 更新
                     boundEffects.splice(realIndex, 1);
                     this.bindings[evtName] = boundEffects;
-                    this.stopBinding(evtName, effObj.id);
                     this.refreshBindList();
                 };
 
@@ -696,146 +712,92 @@ window.effectSystem = {
         });
     },
 
-    play: function(effectId, worldX, worldY, zIndex = 1, options = {}) {
-        const eff = this.effects[effectId];
-        if(!eff) return null;
-        
-        // 确保 zIndex 是数字
-        const z = Number(zIndex);
-        
-        const instanceId = options.instanceId || Math.random().toString(36).substr(2, 9);
-        
-        // maxLoop: 默认1次，-1为无限循环
-        const maxLoop = options.maxLoop !== undefined ? options.maxLoop : 1;
-        
-        // 记录来源事件名 (用于排重)
-        const sourceEvent = options.sourceEvent || null;
-
-        this.activeEffects.push({
-            id: instanceId,
-            effectId: effectId,
-            sourceEvent: sourceEvent, // 存储来源
-            frameIndex: 0,
-            x: worldX,
-            y: worldY,
-            zIndex: Number.isFinite(z) ? z : 1,
-            lastTime: Date.now(),
-            accumTime: 0,
-            currentLoop: 0,
-            maxLoop: maxLoop,
-            isPreview: options.isPreview || false // 存储是否为预览模式
-        });
-        
-        if (!this.frameId) this.frameId = requestAnimationFrame(() => this.loop());
-        return instanceId;
+    // 主动作和叠加轨分别取最近一次同名事件，不依赖浏览器是否逐帧播放到该位置。
+    // 已播完的特效在回拖时可以重新出现；切换动作后旧轨道也不会留下残影。
+    sampleBindings(skeleton, state, time) {
+        const ages = new Map();
+        for (const track of state.tracks) {
+            if (!track?.animation || track.delay > 0) continue;
+            const duration = track.animation.duration;
+            const position = track.trackIndex === 0 ? time
+                : track.reverse ? duration - track.getAnimationTime() : track.getAnimationTime();
+            for (const event of animationEvents(track.animation)) {
+                const name = event.data.name;
+                if (!this.bindings[name]?.length) continue;
+                let age = position - event.time;
+                // 循环时末尾的特效可延续到下一轮，但首次定位到事件之前不能提前播放。
+                if (age < -1e-6 && track.loop && track.trackTime >= duration) age += duration;
+                if (age >= -1e-6 && age < (ages.get(name) ?? Infinity)) ages.set(name, Math.max(0, age));
+            }
+        }
+        const instances = [];
+        for (const [name, age] of ages) {
+            const bound = this.bindings[name];
+            for (const item of typeof bound === 'string' ? [bound] : bound) {
+                const { id, zIndex = 1, maxLoop = 1 } = typeof item === 'string' ? { id: item } : item;
+                const effect = this.effects[id];
+                if (!effect) continue;
+                const frame = Math.floor(age * effect.fps + 1e-5);
+                const currentLoop = Math.floor(frame / effect.frameCount);
+                if (maxLoop !== -1 && currentLoop >= maxLoop) continue;
+                instances.push({
+                    sourceEvent: name, effectId: id, zIndex, maxLoop, currentLoop,
+                    frameIndex: frame % effect.frameCount, x: skeleton.x, y: skeleton.y,
+                });
+            }
+        }
+        return instances.sort((a, b) => a.zIndex - b.zIndex);
     },
 
-    stop: function(instanceId) {
+    syncFrame(skeleton) {
+        if (!this.currentEvents.length && !this.activeEffects.length) return;
+        const bound = this.sampleBindings(skeleton, window.animationState, window.animControl.currentTime);
+        if (!bound.length && !this.activeEffects.length) return;
+        const previews = this.activeEffects.filter(item => !item.sourceEvent);
+        this.activeEffects = previews.concat(bound);
+        // 手动预览有自己的绘制循环。仅有绑定特效时跟随主舞台，暂停后不再提交帧。
+        if (!this.frameId) this.draw();
+    },
+
+    play(effectId, worldX, worldY, zIndex = 1, options = {}) {
+        if (!this.effects[effectId]) return null;
+        const id = options.instanceId || Math.random().toString(36).slice(2, 11);
+        this.activeEffects.push({
+            id, effectId, x: worldX, y: worldY, zIndex,
+            isPreview: !!options.isPreview, maxLoop: options.maxLoop ?? 1,
+            frameIndex: 0, currentLoop: 0, startedAt: performance.now(),
+        });
+        if (!this.frameId) this.frameId = requestAnimationFrame(() => this.loop());
+        return id;
+    },
+
+    stop(instanceId) {
         this.activeEffects = this.activeEffects.filter(e => e.id !== instanceId);
     },
 
-    stopBinding(name, effectId) {
-        this.activeEffects = this.activeEffects.filter(e => e.sourceEvent !== name || e.effectId !== effectId);
-    },
-
     stopAll() {
-        if (this.frameId) {
-            cancelAnimationFrame(this.frameId);
-            this.activeEffects = [];
-            this.loop(); // 同步清空前景与背景画布
-        }
+        const dirty = this.frameId || this.activeEffects.length;
+        if (this.frameId) cancelAnimationFrame(this.frameId);
+        this.frameId = null;
+        this.activeEffects = [];
+        if (dirty) this.draw();
         const previews = Object.values(this.effects).filter(effect => effect.previewInstanceId);
         for (const effect of previews) effect.previewInstanceId = null;
         if (previews.length) this.updateResList();
         this.currentEvents = [];
         this.refreshBindList();
     },
-    
-    loop: function() {
-        if(this.activeEffects.length === 0) {
-            this.frameId = null;
-            // Clear both canvases
-            const cvsF = document.getElementById('effect-canvas');
-            if(cvsF) cvsF.getContext('2d').clearRect(0, 0, cvsF.width, cvsF.height);
-            const cvsB = document.getElementById('effect-canvas-bg');
-            if(cvsB) cvsB.getContext('2d').clearRect(0, 0, cvsB.width, cvsB.height);
-            return;
-        }
-        
-        const now = Date.now();
-        const cvsF = document.getElementById('effect-canvas');
-        const ctxF = cvsF.getContext('2d');
-        const cvsB = document.getElementById('effect-canvas-bg');
-        const ctxB = cvsB ? cvsB.getContext('2d') : null;
-        
-        // Sync dimensions
-        // 导出时不要改画布尺寸。平时与 WebGL 舞台同一套 CSS 像素，页面缩放时特效才不会漂。
-        if(!window.viewerConfig.isExporting) {
-            window.syncStageCanvas(cvsF);
-            if(cvsB) window.syncStageCanvas(cvsB);
-        }
-        
-        // Clear
-        ctxF.clearRect(0, 0, cvsF.width, cvsF.height);
-        if(ctxB) ctxB.clearRect(0, 0, cvsB.width, cvsB.height);
-        
-        // Camera setup
-        let camX=0, camY=0, zoom=1;
-        if(typeof window.camX !== 'undefined') { camX=window.camX; camY=window.camY; zoom=window.camZoom; }
-        else if(window.cam42) { camX=window.cam42.x; camY=window.cam42.y; zoom=window.cam42.zoom; }
-        else if(window.renderer && window.renderer.camera) {
-            camX = window.renderer.camera.position.x;
-            camY = window.renderer.camera.position.y;
-            zoom = window.stageMetrics.overlayZoom(window.renderer.camera.zoom, "ortho");
-        }
-        
-        // --- DRAW FUNCTION ---
-        const drawInstance = (ctx, instance, eff) => {
-            ctx.save();
-            ctx.translate(cvsF.width/2, cvsF.height/2);
-            ctx.scale(zoom, zoom);
-            ctx.scale(1, -1); 
-            ctx.translate(-camX, -camY);
-            
-            ctx.translate(instance.x, instance.y);
-            
-            // === 应用自定义变换 (Transform) ===
-            if(eff.offsetX || eff.offsetY) {
-                ctx.translate(eff.offsetX || 0, eff.offsetY || 0);
-            }
-            
-            if(eff.rotation) {
-                // 转换角度为弧度 (WebGL/Canvas 是顺时针还是逆时针取决于坐标系，这里 Y 是翻转的)
-                // 正常 Canvas 顺时针，但这里 Y scale -1 了，可能会反。先按标准来。
-                ctx.rotate((eff.rotation * Math.PI) / 180);
-            }
-            
-            // 优先使用 scaleX/scaleY，兼容旧 scale
-            let sx = (eff.scaleX !== undefined) ? eff.scaleX : (eff.scale !== undefined ? eff.scale : 1);
-            let sy = (eff.scaleY !== undefined) ? eff.scaleY : (eff.scale !== undefined ? eff.scale : 1);
-            
-            if(sx !== 1 || sy !== 1) {
-                ctx.scale(sx, sy);
-            }
-            // ==================================
-            
-            ctx.scale(1, -1); 
-            drawEffectFrame(ctx, eff, instance.frameIndex);
-            ctx.restore();
-        };
 
-        // Update & Render Loop
-        const nextActiveEffects = [];
+    // 只有资源库的手动预览使用独立时钟。
+    loop() {
+        this.frameId = null;
+        const now = performance.now();
         let previewCenter;
-        
-        // 1. 更新所有实例状态
-        for(let i = 0; i < this.activeEffects.length; i++) {
-            const instance = this.activeEffects[i];
+        this.activeEffects = this.activeEffects.filter(instance => {
             const eff = this.effects[instance.effectId];
-            if(!eff) continue; 
-            
+            if (!eff) return false;
+            if (instance.sourceEvent) return true;
             if (instance.isPreview && window.skeleton) {
-                // getBounds 返回世界坐标，所有预览实例每帧只需计算一次。
                 if (!previewCenter) {
                     const offset = new window.spine.Vector2();
                     const size = new window.spine.Vector2();
@@ -847,35 +809,61 @@ window.effectSystem = {
                 instance.x = previewCenter.x;
                 instance.y = previewCenter.y;
             }
-            const dt = now - instance.lastTime;
-            instance.lastTime = now;
-            instance.accumTime += dt;
-            
-            const frameDuration = 1000 / eff.fps;
-            if(instance.accumTime >= frameDuration) {
-                const framesToAdvance = Math.floor(instance.accumTime / frameDuration);
-                instance.frameIndex += framesToAdvance;
-                instance.accumTime %= frameDuration;
-            }
-            
-            instance.currentLoop += Math.floor(instance.frameIndex / eff.frameCount);
-            instance.frameIndex %= eff.frameCount;
-            if (instance.maxLoop === -1 || instance.currentLoop < instance.maxLoop) {
-                nextActiveEffects.push(instance);
-            }
-        }
-        
-        this.activeEffects = nextActiveEffects;
-
-        this.activeEffects.sort((a, b) => a.zIndex - b.zIndex);
-        for (const instance of this.activeEffects) {
-            const ctx = instance.zIndex < 0 ? ctxB : ctxF;
-            if (ctx) drawInstance(ctx, instance, this.effects[instance.effectId]);
-        }
-        if(this.activeEffects.length > 0) {
+            const frame = Math.floor((now - instance.startedAt) * eff.fps / 1000);
+            instance.currentLoop = Math.floor(frame / eff.frameCount);
+            instance.frameIndex = frame % eff.frameCount;
+            return instance.maxLoop === -1 || instance.currentLoop < instance.maxLoop;
+        });
+        this.draw();
+        if (this.activeEffects.some(item => !item.sourceEvent)) {
             this.frameId = requestAnimationFrame(() => this.loop());
-        } else {
-            this.frameId = null;
+        }
+    },
+
+    drawInstance(ctx, instance) {
+        const eff = this.effects[instance.effectId];
+        if (!eff) return;
+        ctx.save();
+        ctx.translate(instance.x + eff.offsetX, instance.y + eff.offsetY);
+        if (eff.rotation) ctx.rotate(eff.rotation * Math.PI / 180);
+        ctx.scale(eff.scaleX, -eff.scaleY);
+        drawEffectFrame(ctx, eff, instance.frameIndex);
+        ctx.restore();
+    },
+
+    draw() {
+        const front = document.getElementById('effect-canvas');
+        const back = document.getElementById('effect-canvas-bg');
+        if (!front || !back) return;
+        if (!window.viewerConfig.isExporting && this.activeEffects.length) {
+            window.syncStageCanvas(front);
+            window.syncStageCanvas(back);
+        }
+        const ctxF = front.getContext('2d'), ctxB = back.getContext('2d');
+        ctxF.clearRect(0, 0, front.width, front.height);
+        ctxB.clearRect(0, 0, back.width, back.height);
+        if (!this.activeEffects.length) return;
+        let x = 0, y = 0, zoom = 1;
+        if (typeof window.camX !== 'undefined') {
+            x = window.camX;
+            y = window.camY;
+            zoom = window.camZoom;
+        } else if (window.cam42) {
+            ({ x, y, zoom } = window.cam42);
+        } else if (window.renderer?.camera) {
+            ({ x, y } = window.renderer.camera.position);
+            zoom = window.stageMetrics.overlayZoom(window.renderer.camera.zoom, "ortho");
+        }
+        this.activeEffects.sort((a, b) => a.zIndex - b.zIndex);
+        for (const ctx of [ctxB, ctxF]) {
+            ctx.save();
+            ctx.translate(front.width / 2, front.height / 2);
+            ctx.scale(zoom, -zoom);
+            ctx.translate(-x, -y);
+            for (const instance of this.activeEffects) {
+                if ((instance.zIndex < 0) === (ctx === ctxB)) this.drawInstance(ctx, instance);
+            }
+            ctx.restore();
         }
     }
 };

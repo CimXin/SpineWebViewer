@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test scripts/stage-metrics.test.mjs scripts/atlas-pages.test.mjs scripts/bone-skin-hide.test.mjs scripts/missing-regions.test.mjs scripts/remote-spine.test.mjs .tests/startup.test.cjs .tests/attachment-renderer.test.cjs .tests/spine-loader.test.cjs .tests/playback.test.cjs .tests/export.test.cjs .tests/viewer.test.cjs",
+    "test": "node --test scripts/stage-metrics.test.mjs scripts/atlas-pages.test.mjs scripts/bone-skin-hide.test.mjs scripts/missing-regions.test.mjs scripts/remote-spine.test.mjs .tests/startup.test.cjs .tests/attachment-renderer.test.cjs .tests/spine-loader.test.cjs .tests/playback.test.cjs .tests/export.test.cjs .tests/viewer.test.cjs .tests/sync.test.cjs",
     "package": "vite build && python3 scripts/package-release.py",
     "fetch-runtimes": "node scripts/fetch-runtimes.mjs"
   },

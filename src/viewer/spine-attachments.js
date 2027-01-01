@@ -69,11 +69,13 @@ export function makeItem(asset, config, previous) {
 }
 
 export function preview(draft, original) {
+    window.animControl?.invalidate?.();
     drawing = draft ? items.slice() : items;
     if (draft) drawing[original ? items.indexOf(original) : items.length] = draft;
 }
 
 export function replace(original, item) {
+    window.animControl?.invalidate?.();
     if (original) {
         const index = items.indexOf(original);
         if (item) items[index] = item;
@@ -186,4 +188,5 @@ export async function restoreSetup(setup) {
     }
     for (const item of items) release(item.asset);
     items.splice(0, items.length, ...pending);
+    window.animControl?.invalidate?.();
 }

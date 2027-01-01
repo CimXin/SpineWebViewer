@@ -341,6 +341,7 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
     }
 
     function refreshStage() {
+        window.animControl?.invalidate?.();
         var el = document.getElementById("stage-list");
         if (!el) return;
         el.replaceChildren();
@@ -365,11 +366,8 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 sel.onchange = function () {
                     extra.anim = sel.value;
                     if (!extra.state) return;
-                    try {
-                        var entry = extra.state.setAnimation(0, sel.value, loopFor(readMode()));
-                        applyMix(entry);
-                        if (readMode() === "pingpong" && entry) entry.loop = false;
-                    } catch (e) {}
+                    extra.state.setAnimation(0, sel.value, loopFor(readMode()));
+                    window.animControl.invalidate?.();
                 };
                 var btn = document.createElement("button");
                 btn.type = "button";
@@ -654,7 +652,9 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
             if (window.viewerConfig && window.viewerConfig.isExporting) return;
             var primary = skeleton();
             var ctrl = window.animControl;
-            var step = ctrl && ctrl.isPlaying && !ctrl.isScrubbing ? (dt || 0) : 0;
+            // 副本可以选择不同动作，但统一采样主轨当前显示的秒数。
+            // 包括刚加入的副本、暂停定位、倒放以及逐帧操作。
+            const time = ctrl.currentTime;
             if (layoutStale()) captureLayout();
             var spacing = layout && layout.spacing > 1 ? layout.spacing : (this._spacing > 1 ? this._spacing : 180);
             this._spacing = spacing;
@@ -666,7 +666,12 @@ import { loadExtraAsset } from "../loader/attachment-assets.js";
                 if (!sk) continue;
                 try {
                     if (extra.state) {
-                        extra.state.update(step);
+                        extra.state.update(0);
+                        const track = extra.state.getCurrent(0);
+                        if (track) {
+                            track.loop = loopFor();
+                            track.trackTime = time;
+                        }
                         extra.state.apply(sk);
                     }
                     sk.y = y;

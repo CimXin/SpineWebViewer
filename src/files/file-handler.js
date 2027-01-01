@@ -284,12 +284,13 @@ window.clearSpineList = function() {
     log(window.t("file.cleared"), "file.cleared");
 };
 
-function readAllEntries(reader) {
+function readAllEntries(reader, generation) {
     return new Promise((resolve, reject) => {
         const all = [];
         const read = () => {
             reader.readEntries(batch => {
-                if (!batch.length) resolve(all);
+                if (generation !== window.fileListGeneration) resolve([]);
+                else if (!batch.length) resolve(all);
                 else {
                     all.push(...batch);
                     read();
@@ -300,27 +301,52 @@ function readAllEntries(reader) {
     });
 }
 
-async function walkEntry(entry, prefix) {
-    if (entry.isFile) {
-        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        const rel = prefix + file.name;
-        try {
-            Object.defineProperty(file, 'webkitRelativePath', { value: rel });
-        } catch (e) { /* already defined */ }
-        return [file];
+// 所有子目录共享一个并发上限。保留原始顺序，避免同名资源因读盘速度不同而错配。
+async function readDroppedFiles(entries, generation, failures) {
+    const queue = [];
+    function add(items, prefix) {
+        for (const entry of items) {
+            if (entry.name?.startsWith('.')) continue;
+            if (entry.isFile && entry.name && !classifySpineFile(entry.name)) continue;
+            queue.push({ entry, prefix });
+        }
     }
-    if (!entry.isDirectory) return [];
-    const children = await readAllEntries(entry.createReader());
-    const nested = await Promise.all(children.map(child => walkEntry(child, prefix + entry.name + '/')));
-    return nested.flat();
+    add(entries, '');
+    const files = [];
+    for (let i = 0; i < queue.length;) {
+        if (generation !== window.fileListGeneration) return [];
+        const batch = queue.slice(i, i + 8);
+        const results = await Promise.all(batch.map(async ({ entry, prefix }) => {
+            try {
+                if (entry.isDirectory) return await readAllEntries(entry.createReader(), generation);
+                if (entry.isFile) return await new Promise((ok, fail) => entry.file(ok, fail));
+            } catch (error) {
+                failures.push(prefix + (entry.name || error.message));
+            }
+        }));
+        results.forEach((value, index) => {
+            if (!value) return;
+            const { entry, prefix } = batch[index];
+            if (entry.isDirectory) add(value, prefix + entry.name + '/');
+            else {
+                if (!value.webkitRelativePath && prefix) {
+                    Object.defineProperty(value, 'webkitRelativePath', { value: prefix + value.name });
+                }
+                files.push(value);
+            }
+        });
+        i += batch.length;
+    }
+    return files;
 }
 
 window.handleFiles = async function(files, entries = [], { keepCurrent = false } = {}) {
     const generation = window.fileListGeneration;
-    const list = entries.length
-        ? (await Promise.all(entries.map(entry => walkEntry(entry, '')))).flat()
-        : Array.from(files || []);
-    if (!list.length || generation !== window.fileListGeneration) return;
+    const failures = [];
+    const list = entries.length ? await readDroppedFiles(entries, generation, failures) : Array.from(files || []);
+    if (generation !== window.fileListGeneration) return;
+    if (!list.length && failures.length) throw new Error(failures.join(', '));
+    if (!list.length && !entries.length) return;
 
     const atlasTexts = new Map();
     const atlases = list.filter(file => file?.name && !file.name.startsWith(".") && classifySpineFile(file.name) === "atlas");
@@ -329,12 +355,20 @@ window.handleFiles = async function(files, entries = [], { keepCurrent = false }
         await Promise.all(atlases.slice(i, i + 8).map(async file => {
             try {
                 atlasTexts.set(file, await window.readFileAsText(file));
-            } catch { /* 读不到 atlas 文本时退回按文件名配对 */ }
+            } catch { failures.push(file.webkitRelativePath || file.name); }
         }));
         if (generation !== window.fileListGeneration) return;
     }
 
-    const found = groupSpineFiles(list, atlasTexts);
+    const readable = failures.length
+        ? list.filter(f => f?.name && (classifySpineFile(f.name) !== 'atlas' || atlasTexts.has(f)))
+        : list;
+    const found = groupSpineFiles(readable, atlasTexts);
+    if (failures.length) {
+        const message = window.t("file.unreadable", { n: failures.length, paths: failures.slice(0, 8).join('\n') });
+        alert(found.length ? message : message + '\n' + window.t("file.incomplete"));
+        if (!found.length) return;
+    }
     if (!found.length) {
         alert(window.t("file.incomplete"));
         return;

@@ -1,25 +1,7 @@
 // Spine 4.2 适配器。主资源解析完毕后才创建渲染器和绑定输入。
 window.startSpine42 = function(canvas, gl, skelData) {
-    const myLoadId = window.viewerConfig.currentLoadId;
     const cam = { x: 0, y: 0, zoom: 1 };
     window.cam42 = cam;
-    const ui = {
-        log: (msg, key, vars) => {
-            if (key === "err") key = undefined;
-            if (window.log) window.log(msg, key, vars);
-            else {
-                const box = document.getElementById('log');
-                if (box) box.innerText = msg;
-            }
-        },
-        updateSliders: () => {
-            const sx = document.getElementById('posX');
-            const sy = document.getElementById('posY');
-            if(sx) sx.value = cam.x;
-            if(sy) sy.value = cam.y;
-        }
-    };
-
     const Mat4 = {
         create: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
         ortho: (out, l, r, b, t, n, f) => {
@@ -44,7 +26,6 @@ window.startSpine42 = function(canvas, gl, skelData) {
     skeleton.setToSetupPose();
     skeleton.updateWorldTransform(spine.Physics.reset);
     setupUI(skelData);
-    bindInput();
 
     const btn = document.createElement('button');
     btn.id = 'btn-reset-phy';
@@ -63,88 +44,12 @@ window.startSpine42 = function(canvas, gl, skelData) {
         if (window.debugTools) window.debugTools.afterApply(skeleton);
         skeleton.updateWorldTransform(spine.Physics.update);
     }
-    const offset = new spine.Vector2(), size = new spine.Vector2();
-    skeleton.getBounds(offset, size, []);
-    if (size.x > 0 && size.y > 0) {
-        cam.x = offset.x + size.x / 2;
-        cam.y = offset.y + size.y / 2;
-        cam.zoom = Math.min(canvas.width / size.x, canvas.height / size.y) * 0.8;
-    } else {
-        cam.y = -200;
-    }
-    ui.updateSliders();
     return loop;
-
-    function bindInput() {
-        // 鼠标/滚轮控制
-        canvas.onwheel = e => { 
-            cam.zoom *= (e.deltaY>0 ? 0.9 : 1.1); 
-            if(cam.zoom < 0.1) cam.zoom = 0.1;
-            if(cam.zoom > 10) cam.zoom = 10;
-        };
-        
-        let drag=false, lx, ly, isRight=false;
-        
-        canvas.oncontextmenu = e => e.preventDefault();
-        canvas.onmousedown = e => { 
-            drag=true; 
-            isRight = (e.button === 2);
-            lx=e.clientX; ly=e.clientY; 
-        };
-        window.onmouseup = () => drag=false;
-        
-        window.onmousemove = e => {
-            if(drag) {
-                const d = window.stageDragDelta(canvas, e, lx, ly);
-                let dx = d.x;
-                let dy = d.y;
-                
-                if(isRight) {
-                    let newZoom = cam.zoom * (1 + dy * 0.005);
-                     if(newZoom > 0.1 && newZoom < 10) cam.zoom = newZoom;
-                } else {
-                    cam.x -= dx / cam.zoom;
-                    cam.y += dy / cam.zoom;
-                    
-                    // 物理惯性
-                    if (skeleton) {
-                        skeleton.x += dx / cam.zoom;
-                        skeleton.y -= dy / cam.zoom;
-                    }
-                    ui.updateSliders();
-                }
-                lx = e.clientX; ly = e.clientY;
-            }
-        };
-        
-        const sx = document.getElementById('posX');
-        const sy = document.getElementById('posY');
-        if(sx) sx.oninput = () => cam.x = parseFloat(sx.value);
-        if(sy) sy.oninput = () => cam.y = parseFloat(sy.value);
-
-        // 绑定全局归位函数
-        window.resetView = function() {
-            if(skeleton) {
-                // 4.2 需要同时重置摄像机和骨骼位置(如果有物理惯性)
-                skeleton.x = 0;
-                skeleton.y = 0;
-                cam.x = 0;
-                cam.y = -200; // 4.2 默认稍微向下偏移一点
-                cam.zoom = 1.0;
-                
-                // 重置滑块
-                if(sx) sx.value = 0;
-                if(sy) sy.value = -200;
-                
-                ui.log(window.t("status.viewReset"), "status.viewReset");
-            }
-        };
-    }
 
     function resetPhysics() {
         if(skeleton && spine.Physics) {
             skeleton.updateWorldTransform(spine.Physics.reset);
-            ui.log(window.t("status.physicsReset"), "status.physicsReset");
+            window.log(null, "status.physicsReset");
         }
     }
 
@@ -217,21 +122,8 @@ window.startSpine42 = function(canvas, gl, skelData) {
     // =============================================================
     // 渲染循环
     // =============================================================
-    function loop(now) {
-        window.viewerConfig.animRequestId = requestAnimationFrame(loop);
-        
-        // 防止僵尸循环：如果 LoadId 变了，说明有新加载任务，本循环自杀
-        if (window.viewerConfig.currentLoadId !== myLoadId) {
-            cancelAnimationFrame(window.viewerConfig.animRequestId);
-            return;
-        }
-        
-        const dt = window.animControl.nextDelta(now);
-        if (dt === null) return;
+    function loop(dt) {
         const isExporting = window.viewerConfig.isExporting;
-
-        if (!isExporting) window.syncStageCanvas(canvas);
-        
         gl.viewport(0, 0, canvas.width, canvas.height);
         
         if (isExporting) {

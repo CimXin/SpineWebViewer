@@ -83,25 +83,10 @@ function setupSkeleton41(skeletonData) {
     };
 
     skeleton.updateWorldTransform();
-    bindControls41();
 }
 
-function render41(now) {
-    // 将 requestId 存储到全局配置中
-    window.viewerConfig.animRequestId = requestAnimationFrame(render41);
-
-    // 检查 canvas 是否还存在于 DOM 中
-    if(!canvas.parentElement) {
-        cancelAnimationFrame(window.viewerConfig.animRequestId);
-        return;
-    }
-
-    const delta = window.animControl.nextDelta(now);
-    if (delta === null) return;
+function render41(delta) {
     const isExporting = window.viewerConfig.isExporting;
-
-    if (!isExporting) window.syncStageCanvas(canvas);
-    
     let w = canvas.width;
     let h = canvas.height;
     gl.viewport(0, 0, w, h);
@@ -154,47 +139,4 @@ function render41(now) {
         }
         if (window.stageCompare && window.stageCompare.afterDraw) window.stageCompare.afterDraw();
     }
-}
-
-function bindControls41() {
-    const inputX = document.getElementById('posX');
-    const inputY = document.getElementById('posY');
-    inputX.oninput = () => { if(skeleton) skeleton.x = parseFloat(inputX.value); };
-    inputY.oninput = () => { if(skeleton) skeleton.y = parseFloat(inputY.value); };
-    
-    const bounds = skeleton.getBoundsRect();
-    window.resetView = function() {
-        skeleton.x = skeleton.y = 0;
-        inputX.value = inputY.value = 0;
-        const home = window.stageMetrics.orthoHome(bounds, skeleton.data, canvas);
-        renderer.camera.position.x = home.x;
-        renderer.camera.position.y = home.y;
-        renderer.camera.zoom = home.zoom;
-    };
-    window.resetView();
-
-    let isDragging=false, startX, startY, isRightDrag=false;
-    canvas.oncontextmenu = e => e.preventDefault();
-    canvas.onmousedown = e => { 
-        if(e.button === 2) isRightDrag = true; else isDragging = true; 
-        startX = e.clientX; startY = e.clientY; 
-    };
-    window.onmouseup = () => { isDragging=false; isRightDrag=false; };
-    window.onmousemove = e => {
-        if(isDragging) {
-            const d = window.stageDragDelta(canvas, e, startX, startY);
-            renderer.camera.position.x -= d.x * renderer.camera.zoom;
-            renderer.camera.position.y += d.y * renderer.camera.zoom;
-            startX = e.clientX; startY = e.clientY;
-        } else if(isRightDrag) {
-            const d = window.stageDragDelta(canvas, e, startX, startY);
-            let newZoom = renderer.camera.zoom * (1 + d.y * 0.01);
-            if(newZoom > 0.1 && newZoom < Math.max(10, renderer.camera.zoom)) renderer.camera.zoom = newZoom;
-            startY = e.clientY;
-        }
-    };
-    canvas.onwheel = e => {
-        let newZoom = renderer.camera.zoom * (e.deltaY > 0 ? 1.1 : 0.9);
-        if(newZoom > 0.1 && newZoom < Math.max(10, renderer.camera.zoom)) renderer.camera.zoom = newZoom;
-    };
 }

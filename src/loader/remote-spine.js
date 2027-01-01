@@ -645,13 +645,18 @@ async function fetchMissingPages(files, fetchImpl) {
     }
     if (!missing.length) return;
     if (!atlas.sourceUrl) throw remoteFail("incomplete", { url: atlas.name });
-    for (var p = 0; p < missing.length; p++) {
-        var pageUrl = resolveAtlasPageUrl(atlas.sourceUrl, missing[p]);
-        var res = await pullRemote(pageUrl, fetchImpl);
-        if (!res.ok) throw remoteFail("http", { url: pageUrl, status: res.status });
-        var record = fileRecord(res, imageSuffix(res.buf, res.type, leafName(missing[p])), leafName(missing[p]));
-        if (/[\\/]/.test(missing[p])) record.relativePath = window.atlasImagePath(folder, missing[p].split("?")[0]);
-        files.push(record);
+    for (let p = 0; p < missing.length; p += 4) {
+        const batch = missing.slice(p, p + 4);
+        const records = await Promise.all(batch.map(async name => {
+            const pageUrl = resolveAtlasPageUrl(atlas.sourceUrl, name);
+            const res = await pullRemote(pageUrl, fetchImpl);
+            if (!res.ok) throw remoteFail("http", { url: pageUrl, status: res.status });
+            const leaf = leafName(name);
+            const record = fileRecord(res, imageSuffix(res.buf, res.type, leaf), leaf);
+            if (/[\\/]/.test(name)) record.relativePath = window.atlasImagePath(folder, name.split("?")[0]);
+            return record;
+        }));
+        files.push(...records);
     }
 }
 
@@ -723,9 +728,10 @@ async function collectSpineUrl(spineUrl, fetchImpl) {
 async function collectPair(dataUrl, atlasUrl, kind, fetchImpl) {
     var dataSafe = assertHttpUrl(dataUrl);
     var atlasSafe = assertHttpUrl(atlasUrl);
-    var dataRes = await pullRemote(dataSafe, fetchImpl);
+    const [dataRes, atlasRes] = await Promise.all([
+        pullRemote(dataSafe, fetchImpl), pullRemote(atlasSafe, fetchImpl)
+    ]);
     if (!dataRes.ok) throw remoteFail("http", { url: dataSafe, status: dataRes.status });
-    var atlasRes = await pullRemote(atlasSafe, fetchImpl);
     if (!atlasRes.ok) throw remoteFail("http", { url: atlasSafe, status: atlasRes.status });
     var files = [
         fileRecord(dataRes, kind === "json" ? ".json" : ".skel"),

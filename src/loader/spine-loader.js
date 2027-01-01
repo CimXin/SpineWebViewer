@@ -12,8 +12,7 @@ let stageTextures = [];
 // 保存已创建的上下文。清理时直接调用 getContext 会给空画布额外创建上下文。
 function releaseStage() {
     const config = window.viewerConfig;
-    if (config.animRequestId) cancelAnimationFrame(config.animRequestId);
-    config.animRequestId = 0;
+    window.stageFrames.stop();
     config.isExporting = false;
     config.exportScene = null;
     window.eventSystem?.detach?.();
@@ -141,7 +140,7 @@ function startStage(runtime, start, source, binary, atlasText, pages) {
     if (window.debugTools) window.debugTools.refresh();
     else window.refreshBoneTree?.();
     window.log(null, data.version ? "status.version" : "status.loaded", { v: data.version });
-    window.viewerConfig.animRequestId = requestAnimationFrame(draw);
+    window.stageFrames.start(draw);
 }
 
 function reportFailure(key, vars) {

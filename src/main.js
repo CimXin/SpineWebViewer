@@ -3,6 +3,7 @@ import "./styles/app.css";
 // 依赖按导入顺序初始化，生产构建由 Vite 合并为一个入口。
 import "./i18n/i18n.js";
 import "./state/globals.js";
+import "./viewer/stage.js";
 import "./ui/ui-utils.js";
 import "./viewer/debug-renderer.js";
 import "./viewer/debug-tools.js";

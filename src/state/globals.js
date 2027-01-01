@@ -147,16 +147,17 @@ window.stageMetrics = {
             y: height / 2 - (worldY - camY) * z
         };
     },
-    // 4.0/4.1 正交相机使用初始姿势包围盒，小素材保留 1:1，大素材缩小并留边。
-    orthoHome(bounds, data, canvas) {
+    // 六版统一取景。小素材保留原始比例，大素材缩小后在可用区域四周留边。
+    home(bounds, data, view, canvas) {
         const usable = box => box.width > 0 && box.height > 0
             && [box.x, box.y, box.width, box.height].every(Number.isFinite);
         const box = usable(bounds) ? bounds : data;
         if (!usable(box)) return { x: 0, y: 0, zoom: 1 };
+        const zoom = Math.min(1, 0.8 * view.width / box.width, 0.8 * view.height / box.height);
         return {
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-            zoom: Math.max(1, box.width / (canvas.width * 0.8), box.height / (canvas.height * 0.8))
+            x: box.x + box.width / 2 - (view.centerX - canvas.width / 2) / zoom,
+            y: box.y + box.height / 2 + (view.centerY - canvas.height / 2) / zoom,
+            zoom
         };
     },
     // 4.0/4.1 OrthoCamera.zoom 放大视锥（越大越缩小）。3.6–3.8 与 4.2 存的是放大倍率。
