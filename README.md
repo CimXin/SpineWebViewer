@@ -35,11 +35,11 @@
 
 ## 下载后直接使用
 
-发布包：<https://github.com/CimXin/SpineWebViewer/releases/download/v1.0.15/SpineWebViewer-v1.0.15.zip>
+[下载 Spine Web Viewer v1.1.0](https://github.com/CimXin/SpineWebViewer/releases/download/v1.1.0/SpineWebViewer-v1.1.0.zip)
 
-上面的链接指向 v1.0.15。要使用当前源码中的后续修复，请按下方命令在本地打包。
+v1.1.0 新增[舞台工具](#舞台工具)、[骨骼挂件](#在骨骼上挂载-spine)和[分段导出](#图片和动画导出)。可在[发布说明](https://github.com/CimXin/SpineWebViewer/releases/tag/v1.1.0)中查看详细变更。
 
-1. 下载 `SpineWebViewer-v1.0.15.zip` 并解压。
+1. 下载 `SpineWebViewer-v1.1.0.zip` 并解压。
 2. 请使用启动脚本通过 localhost 打开。直接双击 `index.html` 会走 `file://`，浏览器可能阻止加载模块和选择导出目录。
 3. 用解压目录里的启动脚本打开（脚本会在本机起一个页面并自动打开浏览器）：
    - Windows：双击 `Start-Windows.bat`。有 Python 就用 Python；没有则用系统自带的 PowerShell，不用再安装 Node。
@@ -56,7 +56,7 @@ npm install
 npm run package
 ```
 
-`npm run build` 会生成相对路径的 `dist/`（含 Spine 运行时和启动脚本）。`npm run package` 再把它打成 `release/SpineWebViewer-v1.0.15.zip`。
+`npm run build` 会生成相对路径的 `dist/`（含 Spine 运行时和启动脚本）。`npm run package` 再把它打成 `release/SpineWebViewer-v1.1.0.zip`。
 
 ## 环境
 

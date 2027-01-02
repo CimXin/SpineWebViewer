@@ -35,11 +35,11 @@ If the deployment succeeds but the site does not open, go to **Settings → Page
 
 ## Download and run
 
-Release archive: <https://github.com/CimXin/SpineWebViewer/releases/download/v1.0.15/SpineWebViewer-v1.0.15.zip>
+[Download Spine Web Viewer v1.1.0](https://github.com/CimXin/SpineWebViewer/releases/download/v1.1.0/SpineWebViewer-v1.1.0.zip)
 
-The link above points to v1.0.15. To include later changes from this checkout, build a local archive with the commands below.
+v1.1.0 adds [stage tools](#stage-tools), [bone attachments](#attach-a-spine-skeleton-to-a-bone) and [frame range exports](#image-and-animation-export). See the [release notes](https://github.com/CimXin/SpineWebViewer/releases/tag/v1.1.0) for details.
 
-1. Download `SpineWebViewer-v1.0.15.zip` and unpack it.
+1. Download `SpineWebViewer-v1.1.0.zip` and unpack it.
 2. Use the start script to open the viewer on localhost. Browser restrictions on `file://` can block module loading and folder selection.
 3. Open the page with the start script in the unpacked folder (it serves the page locally and opens a browser):
    - Windows: double-click `Start-Windows.bat`. It uses Python when Python is installed, otherwise the built-in PowerShell. Node is not required.
@@ -56,7 +56,7 @@ npm install
 npm run package
 ```
 
-`npm run build` writes a relative-path `dist/` (Spine runtimes and the start scripts). `npm run package` packs it as `release/SpineWebViewer-v1.0.15.zip`.
+`npm run build` writes a relative-path `dist/` (Spine runtimes and the start scripts). `npm run package` packs it as `release/SpineWebViewer-v1.1.0.zip`.
 
 ## Environment
 
